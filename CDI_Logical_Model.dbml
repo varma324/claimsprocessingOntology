@@ -1,0 +1,1934 @@
+// ============================================================
+// LOGICAL DATA MODEL - Claims Document Ingestion
+// ============================================================
+// Based on: Claims Document Ingestion Ontology (ClaimsDocIngestion_Ontology.ttl)
+// Aligned with: CDI Conceptual Model (CDI_Conceptual_Model.dbml),
+//               CDM Logical Model conventions, ins-claims Ontology, GT Ontology
+// Standards: OWL 2 DL, PROV-O, SKOS, SHACL, ACORD
+// Version: 1.0.0 | Date: 2026-02-07
+// Namespace: https://enterprise.example.org/ontology/claims-ingestion/v1.0#
+// Prefix: cdi
+// Reference: ClaimsDocIngestion_Ontology.ttl, CDI_Conceptual_Model.dbml
+// ============================================================
+
+Project ClaimsDocumentIngestion_Logical {
+  database_type: 'Logical'
+  Note: '''
+    # Claims Document Ingestion — Logical Data Model
+
+    ## Source
+    Claims Document Ingestion Ontology (ClaimsDocIngestion_Ontology.ttl)
+    aligned with CDI Conceptual Model (CDI_Conceptual_Model.dbml)
+    and CDM Logical Model conventions (CDM_Logical_Model.dbml)
+
+    ## Process Ontology Alignment
+    See CDI_Process_Ontology.ttl (cdip:) for operational lifecycle:
+      cdip:ProcessStage, cdip:DecisionGate, cdip:StateTransition,
+      cdip:StageOutcome, cdip:ProcessStageStatusScheme.
+    Every table note references the cdip: process stages and decision
+    gates that create, read, update, or consume its rows.
+
+    ## Standards Compliance
+    - **W3C PROV-O**: Provenance tracking for all entities and activities
+    - **ACORD**: P&C forms (125, 126, 140), AL3, XML transactions
+    - **ins-claims Ontology**: Cross-domain claims alignment
+    - **gt: Ground Truth Ontology**: Document/extraction pattern reuse
+    - **OWL 2 DL**: Class hierarchy, property restrictions
+    - **SKOS**: Controlled vocabularies (7 ConceptSchemes)
+    - **SHACL**: Validation shapes (5 NodeShapes)
+
+    ## Naming Conventions (from CDM Logical Model)
+    | Suffix | Meaning | Datatype |
+    |--------|---------|----------|
+    | _ID | Identifiers | GUID (UUID v4) |
+    | _CD | Codes | INT (constrained list) or VARCHAR |
+    | _NM | Names | VARCHAR(255) |
+    | _AM | Amounts | DECIMAL(19,4) + ISO 4217 currency |
+    | _PC | Percentages/Scores | DECIMAL(5,4) range [0.00, 1.00] |
+    | _NO | Numbers/Dates | DATETIME/INT/VARCHAR |
+    | _DS | Descriptions | VARCHAR(500) |
+    | _TX | Text | TEXT (unlimited) |
+
+    ## Audit Columns (Layer 1 — System Metadata)
+    Every entity includes: Created_On_NO, Modified_On_NO, State_Code_CD,
+    Status_Code_CD, Import_Sequence_NO, Overridden_Created_On_NO
+
+    ## Color Coding (CDI-specific)
+    - 🟢 #e1ffe1 = Layer 5: Validated / pre-claim business entities
+    - 🔵 #d4e8ff = Layer 2: Document intake & ingestion
+    - 🟠 #ffe0cc = Layer 4: Extraction & parsing activities
+    - 🟣 #ffe1f5 = Agents (Intake, Classification, Extraction, Lookup, Validation, HITL, Orchestrator)
+    - ⚪ #f0f0f0 = Layer 1: System audit, junctions, quality
+    - 🔴 #ffcccc = SKOS ConceptSchemes / ACORD metadata
+    - 🟡 #fff0cc = Layer 3: External system lookups & results
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INGESTION PIPELINE RUN (Layer 4 - Orchestration)
+// cdi:IngestionPipelineRun | owl:Class, prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table IngestionPipelineRun [headercolor: #ffe0cc] {
+  PipelineRun_ID            guid          [pk, not null, note: 'PK — UUID v4 pipeline run identifier. cdi:pipelineRunId. Assigned when PipelineOrchestrator creates the run at cdip:stage-reception. Immutable; used as correlation key across all downstream activities and audit trails.']
+  Pipeline_Status_CD        int           [not null, default: 1, note: 'FK concept → PipelineStatusScheme. RUNNING(1)|COMPLETED(2)|FAILED(3)|PARTIAL(4). cdi:PipelineStatusScheme. Transitions: RUNNING → COMPLETED|FAILED|PARTIAL. Updated by PipelineOrchestrator at cdip:stage-completion based on aggregate document outcomes.']
+  Documents_Processed_NO    int           [not null, default: 0, note: 'Count of documents successfully processed through all stages to PRE_CLAIM status. cdi:documentsProcessed. Incremented at cdip:stage-completion for each document passing cdip:gate-validation-pass.']
+  Documents_Errored_NO      int           [not null, default: 0, note: 'Count of documents that encountered terminal errors at any stage. cdi:documentsErrored. Incremented whenever a document transitions to FAILED in IngestionStatusScheme.']
+  HITL_Escalation_Count_NO  int           [not null, default: 0, note: 'Documents escalated to human review via cdip:HITLReviewStage. cdi:hitlEscalationCount. Incremented when cdip:gate-hitl-required evaluates true (confidence < threshold or validation fails). Key SLA metric.']
+  Total_Duration_NO         int           [note: 'Total execution time in milliseconds from Started_At_NO to Ended_At_NO. cdi:totalDurationMs. Computed at pipeline completion. Drives throughput dashboards and SLA compliance reporting.']
+  Started_At_NO             datetime      [not null, note: 'Pipeline start time. prov:startedAtTime. ISO 8601. Set when PipelineOrchestrator initiates cdip:stage-reception. Immutable. Used for SLA clock start.']
+  Ended_At_NO               datetime      [note: 'Pipeline end time. prov:endedAtTime. ISO 8601. Set when final document completes cdip:stage-completion or all documents reach terminal state. Null while RUNNING.']
+  Orchestrator_Agent_ID     guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=7, PipelineOrchestrator). prov:wasAssociatedWith. The orchestrator agent responsible for sequencing all cdip:ProcessStage instances and evaluating cdip:DecisionGate transitions.']
+  Error_Summary_TX          text          [note: 'Aggregated error summary as rdf:JSON. Contains per-document error codes, stage of failure, and retry metadata. Populated at cdip:stage-completion for FAILED/PARTIAL runs.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number for ETL ordering.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟠 Layer 4 — Pipeline Orchestration Activity
+    OWL: cdi:IngestionPipelineRun a owl:Class, prov:Activity
+    Orchestrates the full document lifecycle: intake → classify → extract →
+      lookup → validate → persist, coordinated by PipelineOrchestrator.
+    cdi:processedBatch → IngestionBatch (1:1)
+    prov:wasAssociatedWith → PipelineOrchestrator (Agent_Type_CD=7)
+    SHACL: IngestionPipelineRunShape — must process exactly 1 batch, must have start time
+    URI Pattern: /pipeline-runs/{PipelineRun_ID}
+
+    **Process Ontology:** Spans all cdip:ProcessStage instances from
+      cdip:stage-reception through cdip:stage-completion.
+    **Decision Gates:** cdip:gate-classification-confidence, cdip:gate-validation-pass,
+      cdip:gate-hitl-required — all contribute to final Pipeline_Status_CD.
+    **Provenance:** Every downstream prov:Activity references this run via
+      transitive lookup: Activity → Document → Batch → PipelineRun.
+    **SLA Monitoring:** Total_Duration_NO, Documents_Processed_NO, and
+      HITL_Escalation_Count_NO drive operational dashboards.
+  '''
+
+  indexes {
+    Pipeline_Status_CD [name: 'IX_PipelineRun_Status']
+    Started_At_NO [name: 'IX_PipelineRun_StartedAt']
+    Orchestrator_Agent_ID [name: 'IX_PipelineRun_Orchestrator']
+    (Started_At_NO, Ended_At_NO) [name: 'IX_PipelineRun_Duration']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INGESTION BATCH (Layer 2 - Document Intake)
+// cdi:IngestionBatch | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table IngestionBatch [headercolor: #d4e8ff] {
+  Batch_ID                  guid          [pk, not null, note: 'PK — UUID v4 batch identifier. cdi:batchId. owl:FunctionalProperty. Assigned at batch creation during cdip:BatchIngestionStage by IntakeAgent. Immutable correlation key linking all documents, emails, and pipeline activities for a single intake event.']
+  Batch_Name_NM             varchar(255)  [note: 'Human-readable batch name. rdfs:label. Auto-generated as "{channel}-{date}-{sequence}" or set by sender for portal/API submissions.']
+  Source_Channel_CD         int           [not null, note: 'FK concept → IntakeChannelScheme. EMAIL(1)|PORTAL(2)|API(3)|FAX(4)|MAIL_SCAN(5)|AGENT_UPLOAD(6). cdi:IntakeChannelScheme. Determines initial processing path: EMAIL triggers cdip:EmailProcessingStage; PORTAL/API routes directly to cdip:BatchIngestionStage. Used for SLA and channel analytics.']
+  Batch_Received_At_NO      datetime      [not null, note: 'Batch received timestamp. cdi:batchReceivedAt. prov:generatedAtTime. ISO 8601. Set at cdip:DataReceptionStage and immutable thereafter. Drives batch SLA monitoring (time-to-process).']
+  Document_Count_NO         int           [not null, default: 0, note: 'Number of documents in batch. cdi:batchDocumentCount. Set during batch registration at cdip:BatchIngestionStage. Updated if late-arriving attachments are added. Must equal count of IngestedDocument records linked via cdi:hasBatchDocument.']
+  PipelineRun_ID            guid          [unique, ref: > IngestionPipelineRun.PipelineRun_ID, note: 'FK → IngestionPipelineRun. cdi:processedBatch (1:1). Unique constraint enforces that each batch is processed by exactly one pipeline run and vice versa. SHACL: exactly 1. Set when PipelineOrchestrator creates the run at cdip:BatchIngestionStage.']
+  Sender_NM                 varchar(255)  [note: 'Batch sender name/identifier. For email batches, the From address; for portal, the authenticated user; for API, the client ID. Used for sender analytics and fraud pattern detection.']
+  Source_Request_Processing_ID guid       [note: 'FK → cdip:ClaimIntakeRequest.sourceRequestProcessingId. Source Request Processing ID for end-to-end tracking. Resolved at cdip:BatchIngestionStage by looking up the upstream ClaimIntakeRequest. Propagated to all downstream entities (IngestedDocument, ExtractionResult, LookupResult, PreClaimRecord) and passed to the claims system at cdip:DownstreamPersistenceStage. Nullable if batch arrived without an upstream submission reference.']
+  Source_Data_Fields_TX     text          [note: 'JSON payload of source data fields from the upstream submission (rdf:JSON). Contains: loss description, reported cause, estimated amount, insured party, policy reference, submitter details. Captured from ClaimIntakeRequest.sourceDataFields at batch creation. Carried through pipeline and dispatched to claims system.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Ingestion Batch
+    OWL: cdi:IngestionBatch a owl:Class, prov:Entity
+    SageMaker manifest batch pattern alignment
+    cdi:hasBatchDocument → IngestedDocument (1:N)
+    prov:generatedAtTime → batchReceivedAt
+    URI Pattern: /batches/{Batch_ID}
+
+    **Process Ontology:** Created at cdip:stage-batch-ingestion by IntakeAgent.
+      Groups documents from a single intake event (one email, one upload, one API call).
+      Source_Channel_CD determines initial routing: EMAIL → cdip:EmailProcessingStage
+      → cdip:BlobStorageStage → cdip:BatchIngestionStage; others skip email/blob stages.
+      Source_Request_Processing_ID resolved from upstream ClaimIntakeRequest and
+      propagated to all downstream entities for end-to-end traceability.
+    **Provenance:** prov:wasGeneratedBy traces to IntakeAgent; all contained
+      documents inherit batch-level provenance chain.
+  '''
+
+  indexes {
+    Source_Channel_CD [name: 'IX_Batch_Channel']
+    Batch_Received_At_NO [name: 'IX_Batch_ReceivedAt']
+    PipelineRun_ID [unique, name: 'UX_Batch_PipelineRun']
+    Source_Request_Processing_ID [name: 'IX_Batch_SourceReqProcID']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EMAIL MESSAGE — Email Source Ingestion (Layer 2)
+// cdi:EmailMessage | owl:Class, prov:Entity
+// Source email with full RFC 5322 metadata, linked to IngestionBatch
+// ═══════════════════════════════════════════════════════════════
+
+Table EmailMessage [headercolor: #d4e8ff] {
+  Email_ID                  guid          [pk, not null, note: 'PK — UUID v4 email message identifier. cdi:emailId. Assigned at cdip:EmailProcessingStage by IntakeAgent. Immutable; referenced by EmailRecipient, EmailAttachmentLink, and IngestedDocument for full email provenance tracing.']
+  Batch_ID                  guid          [not null, ref: > IngestionBatch.Batch_ID, note: 'FK → IngestionBatch. cdi:batchSourceEmail (N:1). Links email to the batch it created or joined. Multiple emails can map to same batch (thread-grouped). Set during cdip:BatchIngestionStage.']
+  Message_ID_TX             varchar(500)  [unique, not null, note: 'RFC 5322 Message-ID header. cdi:messageId. Unique for deduplication. Pattern: <.*@.*>. Checked at cdip:DataReceptionStage — duplicates rejected before further processing.']
+  In_Reply_To_TX            varchar(500)  [note: 'RFC 5322 In-Reply-To header. cdi:inReplyTo. Links to parent email in thread.']
+  Thread_ID_TX              varchar(500)  [note: 'Email thread/conversation identifier. cdi:threadId. Computed from References header chain.']
+  Subject_TX                varchar(1000) [note: 'Email subject line. cdi:emailSubject.']
+  From_Address_TX           varchar(500)  [not null, note: 'Sender email address (RFC 5322 From). cdi:fromAddress. xsd:string.']
+  From_Display_Name_NM      varchar(255)  [note: 'Sender display name. cdi:fromDisplayName.']
+  Reply_To_Address_TX       varchar(500)  [note: 'Reply-To address if different from From. cdi:replyToAddress.']
+  Sent_At_NO                datetime      [note: 'Date header — when email was sent. cdi:sentAt. ISO 8601.']
+  Received_At_NO            datetime      [not null, note: 'When email was received by the ingestion mailbox. cdi:receivedAt. ISO 8601.']
+  Body_Plain_TX             text          [note: 'Plain text body (text/plain part). cdi:bodyPlainText.']
+  Body_HTML_TX              text          [note: 'HTML body (text/html part). cdi:bodyHTML. Stored for rendering/extraction.']
+  Body_Content_Type_CD      varchar(50)   [default: 'text/plain', note: 'Primary body content type: text/plain|text/html|multipart/alternative.']
+  Has_Attachments_CD        boolean       [not null, default: false, note: 'Whether email has file attachments. cdi:hasAttachments. Drives routing: true triggers attachment extraction and blob upload at cdip:BlobStorageStage.']
+  Attachment_Count_NO       int           [not null, default: 0, note: 'Number of attachments in the email. cdi:attachmentCount.']
+  Email_Size_NO             bigint        [note: 'Total email size in bytes (including attachments). cdi:emailSize.']
+  Priority_CD               varchar(20)   [default: 'NORMAL', note: 'Email priority: HIGH|NORMAL|LOW. X-Priority header.']
+  Is_Auto_Reply_CD          boolean       [default: false, note: 'Whether email is an auto-reply/out-of-office. cdi:isAutoReply.']
+  Source_Mailbox_TX         varchar(500)  [not null, note: 'Ingestion mailbox that received the email. cdi:sourceMailbox. e.g. claims-intake@company.com.']
+  Raw_Email_Ref_TX          varchar(2000) [note: 'URI to raw .eml stored in blob storage. xsd:anyURI. Azure Blob / S3 / GCS reference.']
+  Raw_Email_Hash_TX         varchar(64)   [note: 'SHA-256 hash of raw email. Integrity verification. Pattern: ^[a-f0-9]{64}$']
+  Email_Headers_TX          text          [note: 'Full RFC 5322 headers as JSON. rdf:JSON. Includes X-headers, DKIM, SPF, DMARC results.']
+  Spam_Score_PC             decimal(5,4)  [note: 'Spam probability score [0.0000, 1.0000]. cdi:spamScore. Evaluated at cdip:DataReceptionStage. Emails above configurable threshold (default 0.80) are quarantined and excluded from pipeline.']
+  DKIM_Status_CD            varchar(20)   [note: 'DKIM validation result: PASS|FAIL|NONE. cdi:dkimStatus.']
+  SPF_Status_CD             varchar(20)   [note: 'SPF validation result: PASS|FAIL|SOFTFAIL|NONE. cdi:spfStatus.']
+  DMARC_Status_CD           varchar(20)   [note: 'DMARC validation result: PASS|FAIL|NONE. cdi:dmarcStatus.']
+  Intake_Agent_ID           guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=1, IntakeAgent). prov:wasAttributedTo. Agent that ingested this email at cdip:EmailProcessingStage. Establishes provenance chain for all downstream activities.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number for ETL ordering.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Email Message (Source Ingestion)
+    OWL: cdi:EmailMessage a owl:Class, prov:Entity
+    Represents the source email as an ingestion artifact.
+    Email → IngestionBatch (N:1): each email creates or joins a batch.
+    Email attachments → stored in blob storage (Azure Blob / S3 / GCS)
+      and registered as DocumentAttachment / IngestedDocument records.
+    cdi:hasEmailRecipient → EmailRecipient (1:N)
+    cdi:hasEmailAttachment → EmailAttachmentLink (1:N)
+    prov:wasAttributedTo → IntakeAgent
+    Security: DKIM, SPF, DMARC status tracked for anti-spoofing.
+    Deduplication: Message_ID_TX unique constraint prevents re-ingestion.
+    URI Pattern: /emails/{Email_ID}
+
+    **Process Ontology:** Enters at cdip:stage-email-processing.
+      Progresses through cdip:stage-blob-storage → cdip:stage-batch-ingestion.
+    **Decision Gates:** cdip:gate-spam-check (Spam_Score_PC < threshold),
+      cdip:gate-email-auth (DKIM/SPF/DMARC PASS), cdip:gate-dedup (Message_ID unique).
+    **Provenance:** prov:wasAttributedTo → IntakeAgent. Full RFC 5322 headers
+      preserved in Email_Headers_TX for forensic audit and compliance.
+  '''
+
+  indexes {
+    Message_ID_TX [unique, name: 'UX_Email_MessageID']
+    Batch_ID [name: 'IX_Email_Batch']
+    From_Address_TX [name: 'IX_Email_From']
+    Received_At_NO [name: 'IX_Email_ReceivedAt']
+    Thread_ID_TX [name: 'IX_Email_Thread']
+    Source_Mailbox_TX [name: 'IX_Email_SourceMailbox']
+    Has_Attachments_CD [name: 'IX_Email_HasAttachments']
+    Spam_Score_PC [name: 'IX_Email_SpamScore']
+    Intake_Agent_ID [name: 'IX_Email_IntakeAgent']
+    (From_Address_TX, Received_At_NO) [name: 'IX_Email_FromRecv']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EMAIL RECIPIENT — To / CC / BCC Junction (Layer 2)
+// cdi:EmailRecipient | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table EmailRecipient [headercolor: #d4e8ff] {
+  Recipient_ID              guid          [pk, not null, note: 'PK — UUID v4 email recipient identifier.']
+  Email_ID                  guid          [not null, ref: > EmailMessage.Email_ID, note: 'FK → EmailMessage. cdi:hasEmailRecipient (N:1).']
+  Recipient_Type_CD         int           [not null, note: 'Recipient type: TO(1)|CC(2)|BCC(3). cdi:RecipientTypeScheme.']
+  Address_TX                varchar(500)  [not null, note: 'Recipient email address. RFC 5322 mailbox. Used for MDM party matching during cdip:AgentLookupStage — may resolve to ins-claims:Party (Insured, Agent, Adjuster).']
+  Display_Name_NM           varchar(255)  [note: 'Recipient display name if available.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔵 Layer 2 — Email Recipient (To / CC / BCC)
+    OWL: cdi:EmailRecipient a owl:Class
+    Junction entity for email recipients.
+    Recipient_Type_CD discriminates To(1), CC(2), BCC(3).
+    One email → many recipients (1:N).
+
+    **Process Ontology:** Populated during cdip:stage-email-processing.
+      Recipient addresses may feed into cdip:stage-agent-lookup for
+      party resolution against MDM golden records.
+  '''
+
+  indexes {
+    Email_ID [name: 'IX_EmailRecip_Email']
+    Recipient_Type_CD [name: 'IX_EmailRecip_Type']
+    Address_TX [name: 'IX_EmailRecip_Address']
+    (Email_ID, Recipient_Type_CD, Address_TX) [unique, name: 'UX_EmailRecip_EmailTypeAddr']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EMAIL ATTACHMENT LINK — Email ↔ Blob Storage Junction (Layer 2)
+// cdi:EmailAttachmentLink | owl:Class
+// Links email attachments to blob-stored files & IngestedDocument records
+// ═══════════════════════════════════════════════════════════════
+
+Table EmailAttachmentLink [headercolor: #d4e8ff] {
+  Link_ID                   guid          [pk, not null, note: 'PK — UUID v4 link identifier.']
+  Email_ID                  guid          [not null, ref: > EmailMessage.Email_ID, note: 'FK → EmailMessage. cdi:hasEmailAttachment (N:1).']
+  Document_ID               guid          [ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. The document record created from this attachment. Set when the attachment is registered as a pipeline-processable document at cdip:BatchIngestionStage. Nullable until registration completes.']
+  Attachment_ID             guid          [ref: > DocumentAttachment.Attachment_ID, note: 'FK → DocumentAttachment. The attachment record for this blob. Nullable if attachment becomes standalone document. Links to physical storage metadata.']
+  Ordinal_NO                int           [not null, default: 1, note: 'Attachment ordinal position in the email (1-based). cdi:attachmentOrdinal.']
+  Original_Filename_NM      varchar(500)  [not null, note: 'Original filename from email MIME part. cdi:originalFilename.']
+  Content_Type_CD           varchar(100)  [not null, note: 'MIME type from Content-Type header. dcterms:format. e.g. application/pdf, image/jpeg.']
+  Content_Disposition_CD    varchar(50)   [default: 'attachment', note: 'MIME Content-Disposition: attachment|inline. cdi:contentDisposition.']
+  File_Size_NO              bigint        [not null, note: 'Attachment file size in bytes. schema:contentSize.']
+  Hash_SHA256_TX            varchar(64)   [not null, note: 'SHA-256 content hash for dedup and integrity. Pattern: ^[a-f0-9]{64}$']
+  Blob_Storage_URI_TX       varchar(2000) [not null, note: 'URI to attachment stored in blob storage. xsd:anyURI. cdi:blobStorageURI. e.g. https://<account>.blob.core.windows.net/<container>/<path>']
+  Blob_Container_NM         varchar(255)  [note: 'Blob storage container name. cdi:blobContainer. e.g. claims-attachments.']
+  Blob_Path_TX              varchar(1000) [note: 'Path within the blob container. cdi:blobPath. e.g. 2026/02/07/{Email_ID}/{filename}']
+  Blob_Storage_Account_NM   varchar(255)  [note: 'Storage account name. cdi:blobStorageAccount. For multi-account environments.']
+  Blob_Storage_Region_CD    varchar(50)   [note: 'Storage region. cdi:blobStorageRegion. e.g. eastus2, westus.']
+  Blob_Tier_CD              varchar(20)   [default: 'HOT', note: 'Blob access tier: HOT|COOL|COLD|ARCHIVE. cdi:blobTier.']
+  Upload_Status_CD          int           [not null, default: 1, note: 'Upload status: PENDING(1)|UPLOADED(2)|FAILED(3). cdi:uploadStatus. Transitions: PENDING→UPLOADED|FAILED. Only UPLOADED attachments proceed to pipeline.']
+  Upload_Completed_At_NO    datetime      [note: 'When blob upload completed. cdi:uploadCompletedAt.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Email Attachment Link (Email ↔ Blob Storage Junction)
+    OWL: cdi:EmailAttachmentLink a owl:Class
+    Junction entity linking an email MIME attachment to:
+      1. Its blob storage location (Azure Blob / S3 / GCS)
+      2. The IngestedDocument record created from the attachment
+      3. The DocumentAttachment record (if attachment of parent doc)
+    Lifecycle: email arrives → attachments extracted → uploaded to blob →
+      registered as IngestedDocument → enters pipeline.
+    Blob URI pattern: https://{account}.blob.core.windows.net/{container}/{path}
+    Deduplication: Hash_SHA256_TX detects identical re-uploads.
+    URI Pattern: /email-attachment-links/{Link_ID}
+
+    **Process Ontology:** Populated during cdip:stage-blob-storage.
+      Upload is prerequisite for pipeline entry.
+    **Provenance:** Full blob lineage: email → MIME extraction → blob upload
+      → document registration. Hash_SHA256_TX ensures content
+      integrity across the entire chain.
+  '''
+
+  indexes {
+    Email_ID [name: 'IX_EmailAttLink_Email']
+    Document_ID [name: 'IX_EmailAttLink_Document']
+    Attachment_ID [name: 'IX_EmailAttLink_Attachment']
+    Hash_SHA256_TX [name: 'IX_EmailAttLink_Hash']
+    Upload_Status_CD [name: 'IX_EmailAttLink_UploadStatus']
+    Blob_Storage_URI_TX [name: 'IX_EmailAttLink_BlobURI']
+    (Email_ID, Ordinal_NO) [unique, name: 'UX_EmailAttLink_EmailOrdinal']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INGESTED DOCUMENT (Layer 2 - Document Intake)
+// cdi:IngestedDocument | owl:Class, prov:Entity, gt:SourceDocument
+// ═══════════════════════════════════════════════════════════════
+
+Table IngestedDocument [headercolor: #d4e8ff] {
+  Document_ID               guid          [pk, not null, note: 'PK — UUID v4 document identifier. gt:documentId. owl:FunctionalProperty. Assigned at cdip:BatchIngestionStage by IntakeAgent. Immutable key used throughout all pipeline activities (classification, extraction, lookup, validation, HITL, persistence).']
+  Batch_ID                  guid          [not null, ref: > IngestionBatch.Batch_ID, note: 'FK → IngestionBatch. cdi:hasBatchDocument (N:1). Groups document with its intake batch. Set during cdip:BatchIngestionStage. Never changes after assignment.']
+  Source_Ref_TX              varchar(2000) [not null, note: 'URI to storage: S3, GCS, Azure Blob, local path. gt:sourceRef. xsd:anyURI. SageMaker manifest source-ref pattern. Set during cdip:BlobStorageStage for email attachments or cdip:DataReceptionStage for direct uploads.']
+  Format_CD                 varchar(100)  [not null, note: 'MIME type: application/pdf, image/tiff, image/jpeg. dcterms:format. IANA Media Types.']
+  Hash_SHA256_TX            varchar(64)   [not null, note: 'Content integrity hash. gt:hashSHA256. Fixed 64 hex chars. SHACL: pattern ^[a-f0-9]{64}$']
+  File_Size_NO              bigint        [note: 'File size in bytes. schema:contentSize.']
+  Page_Count_NO             int           [note: 'Total pages in document. gt:pageCount. SHACL: ≥ 1 for multi-page.']
+  Document_Type_CD          int           [not null, note: 'FK concept → DocumentTypeScheme. FNOL(1)|ESTIMATE(2)|PHOTO(3)|POLICY_DOC(4)|CORRESPONDENCE(5)|INVOICE(6). gt:DocumentTypeScheme.']
+  Document_Standard_CD      int           [not null, note: 'FK concept → DocumentStandardScheme. ACORD(1)|NON_STANDARD(2). Discriminator for IS-A subtypes: ACORD → ACORDDocument, NON_STANDARD → NonStandardDocument. Set at cdip:ClassificationStage by ClassificationAgent. Determines extraction routing: ACORD → template-based parsing; NON_STANDARD → ML/GenAI extraction.']
+  Intake_Channel_CD         int           [not null, note: 'FK concept → IntakeChannelScheme. EMAIL(1)|PORTAL(2)|API(3)|FAX(4)|MAIL_SCAN(5)|AGENT_UPLOAD(6). Inherited from batch Source_Channel_CD at cdip:BatchIngestionStage. Drives channel-specific processing paths and SLA rules.']
+  Sender_Identifier_TX      varchar(500)  [note: 'Email address, portal user ID, or API client ID. cdi:senderIdentifier.']
+  Is_ACORD_Compliant_CD     boolean       [not null, default: false, note: 'Whether document conforms to ACORD standards. cdi:isACORDCompliant.']
+  Ingestion_Status_CD       int           [not null, default: 1, note: 'FK concept → IngestionStatusScheme. RECEIVED(1)|CLASSIFYING(2)|EXTRACTING(3)|LOOKING_UP(4)|VALIDATING(5)|HITL_PENDING(6)|VALIDATED(7)|PRE_CLAIM(8)|FAILED(9). Maps 1:1 to cdip:ProcessStageStatusScheme. Updated by PipelineOrchestrator at each stage transition via cdip:StateTransition. Drives pipeline dashboards and SLA monitoring.']
+  Received_Timestamp_NO     datetime      [not null, note: 'When document was received. cdi:receivedTimestamp. owl:FunctionalProperty.']
+  Claim_Reference_TX        varchar(255)  [note: 'Tentative claim reference (number or ID) extracted early. Resolved after lookup.']
+  Policy_Reference_TX       varchar(255)  [note: 'Tentative policy reference extracted early. Resolved after MDM lookup.']
+  Source_Email_ID            guid          [ref: > EmailMessage.Email_ID, note: 'FK → EmailMessage. cdi:sourceEmail. Set when document originates from an email attachment. Nullable for non-email channels.']
+  Associated_Claim_ID       guid          [note: 'FK → ins-claims:Claim (resolved post-extraction at cdip:AgentLookupStage). cdi:associatedClaim. Nullable initially; populated when LookupAgent matches extracted claim number to MDM golden record.']
+  PreClaim_Document_ID     guid          [note: 'FK → ins-claims:ClaimDocument (post-validation L5 at cdip:DownstreamPersistenceStage). cdi:preClaimAs. Nullable until document passes cdip:gate-validation-pass and is written to the canonical claims model.']
+  Source_Request_Processing_ID guid       [note: 'Source Request Processing ID inherited from IngestionBatch.Source_Request_Processing_ID. Propagated through the pipeline for end-to-end traceability from intake request to claims system. Nullable if batch has no upstream submission reference.']
+  Attributed_To_Agent_ID    guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=1, IntakeAgent). prov:wasAttributedTo. Agent that registered this document into the pipeline at cdip:BatchIngestionStage.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Ingested Document
+    OWL: cdi:IngestedDocument a owl:Class, prov:Entity, rdfs:subClassOf gt:SourceDocument
+    Subtypes (via Document_Standard_CD):
+      ACORDDocument (ACORD=1), NonStandardDocument (NON_STANDARD=2)
+    SHACL: IngestedDocumentShape — documentId, sourceRef, format, hash, receivedTimestamp required
+    cdi:hasPage → DocumentPage (1:N)
+    cdi:hasAttachment → DocumentAttachment (1:N)
+    cdi:associatedClaim → ins-claims:Claim (tentative, resolved post-extraction)
+    cdi:preClaimAs → ins-claims:ClaimDocument (post-validation L5 link)
+    URI Pattern: /documents/{Document_ID}
+
+    **Process Ontology:** Enters pipeline at cdip:BatchIngestionStage.
+      Progresses through cdip:ClassificationStage → cdip:ExtractionStage →
+      cdip:AgentLookupStage → cdip:ValidationStage → (cdip:HITLReviewStage) →
+      cdip:DownstreamPersistenceStage. Ingestion_Status_CD tracks position
+      in the cdip:ProcessStageStatusScheme progression.
+    **Decision Gates:**
+      - cdip:gate-classification-confidence — routes ACORD vs. Non-Standard
+      - cdip:gate-extraction-confidence — low confidence → HITL
+      - cdip:gate-validation-pass — PASS → persist, FAIL → HITL
+      - cdip:gate-hitl-required — human review escalation
+    **Provenance:** prov:wasAttributedTo → IntakeAgent. Each stage creates
+      prov:Activity records (DocumentClassification, ExtractionActivity,
+      SystemLookup, DataValidation, HITLReview) linked via Document_ID.
+  '''
+
+  indexes {
+    Hash_SHA256_TX [unique, name: 'UX_IngestedDoc_Hash']
+    Batch_ID [name: 'IX_IngestedDoc_Batch']
+    Document_Type_CD [name: 'IX_IngestedDoc_Type']
+    Document_Standard_CD [name: 'IX_IngestedDoc_Standard']
+    Ingestion_Status_CD [name: 'IX_IngestedDoc_IngestionStatus']
+    Received_Timestamp_NO [name: 'IX_IngestedDoc_ReceivedAt']
+    Intake_Channel_CD [name: 'IX_IngestedDoc_Channel']
+    Associated_Claim_ID [name: 'IX_IngestedDoc_Claim']
+    Source_Email_ID [name: 'IX_IngestedDoc_SourceEmail']
+    Attributed_To_Agent_ID [name: 'IX_IngestedDoc_Agent']
+    Source_Request_Processing_ID [name: 'IX_IngestedDoc_SourceReqProcID']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACORD DOCUMENT — ACORD-Standard Subtype
+// cdi:ACORDDocument rdfs:subClassOf cdi:IngestedDocument
+// ═══════════════════════════════════════════════════════════════
+
+Table ACORDDocument [headercolor: #d4e8ff] {
+  Document_ID               guid          [pk, not null, ref: > IngestedDocument.Document_ID, note: 'PK/FK → IngestedDocument (IS-A). Supertype join.']
+  ACORD_Form_Number_NO      varchar(20)   [not null, note: 'ACORD form number e.g. 125, 126, 140. cdi:acordFormNumber.']
+  ACORD_Edition_TX          varchar(20)   [note: 'Form edition date e.g. 2016/01. cdi:acordEdition.']
+  ACORD_Transaction_Type_CD varchar(50)   [note: 'Transaction type: NewBusiness|Endorsement|Renewal|Claim. cdi:acordTransactionType.']
+  Form_Definition_ID        guid          [ref: > ACORDFormDefinition.Form_ID, note: 'FK → ACORDFormDefinition. cdi:conformsToForm. Template used for parsing.']
+
+  Note: '''
+    🔵 Layer 2 — ACORD Standard Document
+    OWL: cdi:ACORDDocument rdfs:subClassOf cdi:IngestedDocument
+    owl:disjointWith cdi:NonStandardDocument
+    cdi:conformsToForm → ACORDFormDefinition
+    Parsed using template-based ACORD parsers (ACORD forms, AL3, XML)
+
+    **Process Ontology:** Subtype determined at cdip:ClassificationStage when
+      ClassificationAgent sets Document_Standard_CD=ACORD. Routes to
+      template-based extraction (Activity_Type_CD=1, ACORD_PARSING) at
+      cdip:ExtractionStage. ACORD_Form_Number_NO drives form template
+      selection from ACORDFormDefinition catalog.
+  '''
+
+  indexes {
+    ACORD_Form_Number_NO [name: 'IX_ACORDDoc_FormNumber']
+    Form_Definition_ID [name: 'IX_ACORDDoc_FormDef']
+    (ACORD_Form_Number_NO, ACORD_Edition_TX) [name: 'IX_ACORDDoc_FormEdition']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// NON-STANDARD DOCUMENT — Non-ACORD Subtype
+// cdi:NonStandardDocument rdfs:subClassOf cdi:IngestedDocument
+// ═══════════════════════════════════════════════════════════════
+
+Table NonStandardDocument [headercolor: #d4e8ff] {
+  Document_ID               guid          [pk, not null, ref: > IngestedDocument.Document_ID, note: 'PK/FK → IngestedDocument (IS-A). Supertype join.']
+  Source_Description_DS     varchar(500)  [note: 'Description of the non-standard source (carrier form, handwritten, photo, etc.).']
+  Requires_GenAI_CD         boolean       [not null, default: true, note: 'Whether document requires GenAI/ML extraction.']
+
+  Note: '''
+    🔵 Layer 2 — Non-Standard Document
+    OWL: cdi:NonStandardDocument rdfs:subClassOf cdi:IngestedDocument
+    owl:disjointWith cdi:ACORDDocument
+    Carrier-proprietary forms, handwritten notes, photos, emails, third-party reports
+    Requires ML/GenAI extraction (OCR, LLM, Vision)
+
+    **Process Ontology:** Subtype determined at cdip:ClassificationStage when
+      ClassificationAgent sets Document_Standard_CD=NON_STANDARD. Routes to
+      ML/GenAI extraction (Activity_Type_CD=2/3/4: OCR, LLM, VISION) at
+      cdip:ExtractionStage. Requires_GenAI_CD flag indicates whether the
+      document needs AI-powered extraction vs. rule-based processing.
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT PAGE — Per-Page Metadata
+// cdi:DocumentPage | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table DocumentPage [headercolor: #d4e8ff] {
+  Page_ID                   guid          [pk, not null, note: 'PK — UUID v4 page identifier.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:hasPage (N:1, ordered).']
+  Page_Number_NO            int           [not null, note: '1-based page number. cdi:pageNumber.']
+  Page_DPI_NO               int           [note: 'Resolution in dots per inch. cdi:pageDPI.']
+  Page_Orientation_CD       varchar(20)   [note: 'Orientation: Portrait|Landscape|Auto.']
+  OCR_Quality_Score_PC      decimal(5,4)  [note: 'OCR text quality score [0.0000, 1.0000]. cdi:ocrQualityScore. Evaluated during cdip:ExtractionStage. Low scores (< configurable threshold, default 0.60) trigger cdip:gate-extraction-confidence → HITL escalation for manual transcription.']
+  OCR_Text_TX               text          [note: 'Raw OCR-extracted text for this page.']
+  Page_Image_Ref_TX         varchar(2000) [note: 'URI to rendered page image (for vision extraction). xsd:anyURI.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+
+  Note: '''
+    🔵 Layer 2 — Document Page
+    OWL: cdi:DocumentPage a owl:Class, prov:Entity
+    Page-level metadata including OCR quality score
+    Low OCR quality triggers HITL escalation
+
+    **Process Ontology:** Pages created during cdip:BatchIngestionStage
+      (document registration). OCR_Text_TX populated at cdip:ExtractionStage
+      by ExtractionAgent (OCR type). OCR_Quality_Score_PC evaluated against
+      cdip:gate-extraction-confidence — scores below threshold trigger
+      page-level HITL review at cdip:HITLReviewStage.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_DocPage_Document']
+    (Document_ID, Page_Number_NO) [unique, name: 'UX_DocPage_DocPageNum']
+    OCR_Quality_Score_PC [name: 'IX_DocPage_OCRQuality']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT ATTACHMENT — Embedded/Attached Files
+// cdi:DocumentAttachment | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table DocumentAttachment [headercolor: #d4e8ff] {
+  Attachment_ID             guid          [pk, not null, note: 'PK — UUID v4 attachment identifier.']
+  Parent_Document_ID        guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:hasAttachment (N:1).']
+  Attachment_Name_NM        varchar(255)  [not null, note: 'Original attachment filename.']
+  Format_CD                 varchar(100)  [not null, note: 'MIME type of attachment. dcterms:format.']
+  File_Size_NO              bigint        [note: 'File size in bytes.']
+  Hash_SHA256_TX            varchar(64)   [note: 'Content integrity hash. SHACL: pattern ^[a-f0-9]{64}$']
+  Source_Ref_TX              varchar(2000) [note: 'URI to stored attachment. xsd:anyURI.']
+  Blob_Storage_URI_TX       varchar(2000) [note: 'URI to blob storage. xsd:anyURI. cdi:blobStorageURI. e.g. https://<account>.blob.core.windows.net/<container>/<path>. Identical to Source_Ref_TX when blob is the primary store.']
+  Blob_Container_NM         varchar(255)  [note: 'Blob storage container name. cdi:blobContainer.']
+  Blob_Path_TX              varchar(1000) [note: 'Path within the blob container. cdi:blobPath.']
+  Attachment_Type_CD        varchar(50)   [note: 'Type: Photo|Supplement|Supporting|Signature|EmailBody|Inline|Other.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔵 Layer 2 — Document Attachment
+    OWL: cdi:DocumentAttachment a owl:Class, prov:Entity
+    Files attached to or embedded within a parent document
+    Photos in emails, supplements to ACORD forms
+    Parent-child provenance relationship
+
+    **Process Ontology:** Created during cdip:BlobStorageStage (for email
+      attachments) or cdip:BatchIngestionStage (for embedded documents).
+      Blob_Storage_URI_TX set during blob upload. Each attachment may
+      independently enter the pipeline as a separate IngestedDocument
+      (via EmailAttachmentLink.Document_ID) and traverse the full
+      cdip:ProcessStage lifecycle.
+  '''
+
+  indexes {
+    Parent_Document_ID [name: 'IX_DocAttach_Parent']
+    Format_CD [name: 'IX_DocAttach_Format']
+    Attachment_Type_CD [name: 'IX_DocAttach_Type']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTERNAL SYSTEM — Registered Systems for Enrichment (Layer 3)
+// cdi:ExternalSystem | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table ExternalSystem [headercolor: #fff0cc] {
+  System_ID                 guid          [pk, not null, note: 'PK — UUID v4 external system identifier.']
+  System_Name_NM            varchar(255)  [not null, note: 'System display name. rdfs:label.']
+  System_Type_CD            int           [not null, note: 'FK concept → ExternalSystemTypeScheme. MDM(1)|REFERENCE_DATA(2)|POLICY_ADMIN(3)|CLAIMS_CORE(4)|BILLING(5)|MAINFRAME(6)|SYSTEM_TABLE(7).']
+  Endpoint_TX               varchar(2000) [note: 'API endpoint or connection string. xsd:anyURI.']
+  Authentication_Type_CD    varchar(50)   [note: 'Auth method: OAuth2|APIKey|Certificate|LDAP|None.']
+  SLA_Latency_NO            int           [note: 'Expected SLA response time in milliseconds.']
+  Is_Active_CD              boolean       [not null, default: true, note: 'Whether system is currently available.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟡 Layer 3 — External System Reference
+    OWL: cdi:ExternalSystem a owl:Class
+    Subtypes: MDMSystem, ReferenceDataSystem, MainframeSystem
+    (implemented via System_Type_CD discriminator)
+    Queried by SystemLookup activities for data validation/enrichment
+    cdi:ExternalSystemTypeScheme — 6 concepts
+
+    **Process Ontology:** Referenced during cdip:AgentLookupStage.
+      LookupAgent queries registered external systems to enrich extracted
+      data (party matching, policy verification, reference code resolution).
+      SLA_Latency_NO tracks expected response times for timeout handling.
+      Is_Active_CD checked before query dispatch — inactive systems are
+      skipped with appropriate fallback behavior.
+  '''
+
+  indexes {
+    System_Name_NM [name: 'IX_ExtSystem_Name']
+    System_Type_CD [name: 'IX_ExtSystem_Type']
+    Is_Active_CD [name: 'IX_ExtSystem_Active']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SYSTEM LOOKUP — External System Query (Layer 3)
+// cdi:SystemLookup | owl:Class, prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table SystemLookup [headercolor: #fff0cc] {
+  Lookup_ID                 guid          [pk, not null, note: 'PK — UUID v4 lookup identifier.']
+  Lookup_Type_CD            int           [not null, note: 'Subtype discriminator: MDM(1)|REFERENCE_DATA(2)|MAINFRAME(3)|SYSTEM_TABLE(4). Maps to cdi:MDMLookup, cdi:ReferenceDataLookup, cdi:MainframeLookup, cdi:SystemTableLookup.']
+  System_ID                 guid          [not null, ref: > ExternalSystem.System_ID, note: 'FK → ExternalSystem. cdi:queriedSystem (N:1). SHACL: exactly 1.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:processedDocument (prov:used).']
+  Extraction_Result_ID      guid          [ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. Extracted data used as lookup input.']
+  Source_Request_Processing_ID guid       [note: 'Source Request Processing ID for tracking. Inherited from IngestedDocument. Used to correlate lookup results with the original intake request. Passed downstream to claims system.']
+  Query_Payload_TX          text          [not null, note: 'Serialized query parameters sent to external system. rdf:JSON. cdi:queryPayload.']
+  Lookup_Latency_NO         int           [note: 'Round-trip latency in milliseconds. cdi:lookupLatencyMs.']
+  Started_At_NO             datetime      [not null, note: 'Lookup start time. prov:startedAtTime.']
+  Ended_At_NO               datetime      [note: 'Lookup end time. prov:endedAtTime.']
+  Lookup_Agent_ID           guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=4, LookupAgent). prov:wasAssociatedWith. Agent that executed this lookup at cdip:AgentLookupStage.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟡 Layer 3 — External System Lookup Activity
+    OWL: cdi:SystemLookup a owl:Class, prov:Activity
+    Subtypes (via Lookup_Type_CD): MDMLookup, ReferenceDataLookup, MainframeLookup, SystemTableLookup
+    cdi:hasLookupResult → LookupResult (1:1)
+    prov:wasAssociatedWith → LookupAgent
+    prov:used → IngestedDocument
+    SHACL: SystemLookupShape — must reference exactly 1 external system
+
+    **Process Ontology:** Created and executed during cdip:AgentLookupStage.
+      LookupAgent dispatches queries to registered ExternalSystem endpoints
+      using extracted data (claim numbers, policy numbers, party names) from
+      ExtractionResult. SystemTableLookup (Lookup_Type_CD=4) queries internal
+      system tables to capture source data fields and system table responses
+      for downstream claims system tracking.
+      Source_Request_Processing_ID propagated for end-to-end traceability.
+      Lookup_Latency_NO tracks round-trip time for SLA monitoring.
+      Results feed into cdip:ValidationStage for cross-reference
+      validation (Validation_Type_CD=3, CROSS_REFERENCE).
+    **Decision Gate:** Lookup results influence cdip:gate-validation-pass —
+      NO_MATCH or MULTIPLE_MATCHES may trigger HITL review.
+  '''
+
+  indexes {
+    System_ID [name: 'IX_Lookup_System']
+    Document_ID [name: 'IX_Lookup_Document']
+    Lookup_Type_CD [name: 'IX_Lookup_Type']
+    Started_At_NO [name: 'IX_Lookup_StartedAt']
+    Lookup_Agent_ID [name: 'IX_Lookup_Agent']
+    Extraction_Result_ID [name: 'IX_Lookup_ExtrResult']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOOKUP RESULT — External System Response (Layer 3)
+// cdi:LookupResult | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table LookupResult [headercolor: #fff0cc] {
+  Result_ID                 guid          [pk, not null, note: 'PK — UUID v4 lookup result identifier.']
+  Lookup_ID                 guid          [unique, not null, ref: > SystemLookup.Lookup_ID, note: 'FK → SystemLookup. cdi:hasLookupResult (1:1). Unique enforces cardinality.']
+  Match_Status_CD           int           [not null, note: 'FK concept → MatchStatusScheme. EXACT_MATCH(1)|FUZZY_MATCH(2)|NO_MATCH(3)|MULTIPLE_MATCHES(4). cdi:MatchStatusScheme.']
+  Match_Score_PC            decimal(5,4)  [note: 'Match confidence/similarity [0.0000, 1.0000]. cdi:matchScore.']
+  Response_Payload_TX       text          [note: 'Serialized response data from external system. rdf:JSON. cdi:responsePayload.']
+  Matched_Record_Count_NO   int           [note: 'Number of records matched. 0 for NO_MATCH, >1 for MULTIPLE_MATCHES.']
+  Enrichment_Applied_CD     boolean       [default: false, note: 'Whether enrichment data was applied to extracted fields. Set to true at cdip:AgentLookupStage when EXACT_MATCH result is used to backfill or correct ExtractedField.Normalized_Value_TX values.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟡 Layer 3 — Lookup Result
+    OWL: cdi:LookupResult a owl:Class, prov:Entity
+    Contains matched records, match score, response payload
+    Enrichment data applied to extracted fields when EXACT_MATCH
+    prov:wasGeneratedBy → SystemLookup
+
+    **Process Ontology:** Generated by SystemLookup at cdip:AgentLookupStage.
+      Match_Status_CD determines downstream routing:
+      - EXACT_MATCH → enrichment applied, proceed to cdip:ValidationStage
+      - FUZZY_MATCH → lower confidence, may trigger HITL
+      - NO_MATCH → may trigger HITL or manual claim creation
+      - MULTIPLE_MATCHES → disambiguated by HITL reviewer
+    **Decision Gate:** Match results feed into cdip:gate-validation-pass
+      via CrossReferenceValidation (Validation_Type_CD=3).
+  '''
+
+  indexes {
+    Lookup_ID [unique, name: 'UX_LookupResult_Lookup']
+    Match_Status_CD [name: 'IX_LookupResult_MatchStatus']
+    Match_Score_PC [name: 'IX_LookupResult_Score']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT CLASSIFICATION ACTIVITY (Layer 4)
+// cdi:DocumentClassification | owl:Class, prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table DocumentClassification [headercolor: #ffe0cc] {
+  Activity_ID               guid          [pk, not null, note: 'PK — UUID v4 classification activity identifier.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:processedDocument (prov:used).']
+  Classified_Type_CD        int           [note: 'Resulting document type. FK concept → DocumentTypeScheme.']
+  Classified_Standard_CD    int           [note: 'Resulting standard. FK concept → DocumentStandardScheme. ACORD(1)|NON_STANDARD(2).']
+  Classification_Confidence_PC decimal(5,4) [note: 'Classification confidence [0.0000, 1.0000]. Evaluated against cdip:gate-classification-confidence threshold (default 0.85). Below threshold → HITL escalation for manual classification.']
+  Classification_Agent_ID   guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=2, ClassificationAgent). prov:wasAssociatedWith. AI agent that performed document classification at cdip:ClassificationStage.']
+  Started_At_NO             datetime      [note: 'Activity start time. prov:startedAtTime.']
+  Ended_At_NO               datetime      [note: 'Activity end time. prov:endedAtTime.']
+  Duration_NO               int           [note: 'Duration in milliseconds.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Document Classification Activity
+    OWL: cdi:DocumentClassification a owl:Class, prov:Activity
+    Determines document type (FNOL, ESTIMATE, etc.) and standard (ACORD vs. non-standard)
+    Routes to ACORDParsing or NonStandardExtraction based on result
+    prov:wasAssociatedWith → ClassificationAgent
+
+    **Process Ontology:** Executed at cdip:ClassificationStage by ClassificationAgent.
+      Reads document content (OCR text, first-page image) and classifies
+      against DocumentTypeScheme (6 types) and DocumentStandardScheme (2 standards).
+    **Decision Gate:** cdip:gate-classification-confidence —
+      confidence ≥ threshold → proceed to cdip:ExtractionStage;
+      confidence < threshold → escalate to cdip:HITLReviewStage for
+      manual type/standard assignment.
+    **Routing:** Classification result determines extraction method:
+      ACORD → template-based parsing (ACORDFormDefinition);
+      NON_STANDARD → ML/GenAI extraction (OCR/LLM/VISION).
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_DocClass_Document']
+    Classified_Type_CD [name: 'IX_DocClass_Type']
+    Classification_Agent_ID [name: 'IX_DocClass_Agent']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTRACTION ACTIVITY — ACORD & Non-Standard (Layer 4)
+// cdi:ACORDParsing, cdi:NonStandardExtraction | prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table ExtractionActivity [headercolor: #ffe0cc] {
+  Activity_ID               guid          [pk, not null, note: 'PK — UUID v4 extraction activity identifier.']
+  Activity_Type_CD          int           [not null, note: 'Discriminator: ACORD_PARSING(1)|OCR(2)|LLM(3)|VISION(4)|RULE_BASED(5)|MANUAL(6). Maps to cdi:ACORDParsing/NonStandardExtraction subtypes. Determined by Document_Standard_CD: ACORD → type 1; NON_STANDARD → types 2-4. Types 5-6 used for rule-based fallback and manual HITL entry respectively.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:processedDocument (prov:used).']
+  Form_Definition_ID        guid          [ref: > ACORDFormDefinition.Form_ID, note: 'FK → ACORDFormDefinition. For ACORD_PARSING type only. Template used.']
+  Extraction_Agent_ID       guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=3, ExtractionAgent). prov:wasAssociatedWith. AI/ML agent that performed data extraction at cdip:ExtractionStage.']
+  Model_Name_NM             varchar(255)  [note: 'ML/AI model name used for extraction (e.g. gpt-4o-2025-06). For OCR/LLM/VISION types.']
+  Model_Version_TX          varchar(50)   [note: 'Model version/checkpoint.']
+  Prompt_Template_TX        text          [note: 'Prompt template used for LLM extraction (rdf:JSON). For LLM type.']
+  Started_At_NO             datetime      [not null, note: 'Activity start time. prov:startedAtTime.']
+  Ended_At_NO               datetime      [note: 'Activity end time. prov:endedAtTime.']
+  Duration_NO               int           [note: 'Duration in milliseconds.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟠 Layer 4 — Extraction Activity (unified table)
+    OWL: cdi:ACORDParsing | cdi:NonStandardExtraction (via Activity_Type_CD)
+    Subtypes: ACORD_PARSING(1) = cdi:ACORDParsing,
+              OCR(2) = cdi:OCRActivity, LLM(3) = cdi:LLMExtractionActivity,
+              VISION(4) = cdi:VisionExtractionActivity,
+              RULE_BASED(5), MANUAL(6) = cdi:Method_Manual
+    cdi:producedResult → ExtractionResult (prov:generated)
+    prov:wasAssociatedWith → ExtractionAgent
+
+    **Process Ontology:** Executed at cdip:ExtractionStage by ExtractionAgent.
+      Routing from cdip:ClassificationStage determines Activity_Type_CD:
+      - ACORD documents → ACORD_PARSING with Form_Definition_ID template
+      - Non-standard documents → OCR + LLM/VISION ensemble
+      - MANUAL type created when HITLReviewer performs manual data entry
+    **Decision Gate:** cdip:gate-extraction-confidence — aggregate
+      Overall_Confidence_PC evaluated post-extraction. Low confidence
+      triggers HITL escalation before validation.
+    **Provenance:** Model_Name_NM, Model_Version_TX, Prompt_Template_TX
+      capture full AI model provenance for reproducibility and audit.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_ExtrActivity_Document']
+    Activity_Type_CD [name: 'IX_ExtrActivity_Type']
+    Extraction_Agent_ID [name: 'IX_ExtrActivity_Agent']
+    Form_Definition_ID [name: 'IX_ExtrActivity_FormDef']
+    Started_At_NO [name: 'IX_ExtrActivity_StartedAt']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTRACTION RESULT — Aggregate Output (Layer 4)
+// cdi:ExtractionResult | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ExtractionResult [headercolor: #ffe0cc] {
+  Result_ID                 guid          [pk, not null, note: 'PK — UUID v4 extraction result identifier.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. Source document.']
+  Activity_ID               guid          [not null, ref: > ExtractionActivity.Activity_ID, note: 'FK → ExtractionActivity. prov:wasGeneratedBy.']
+  Extraction_Method_CD      int           [not null, note: 'FK concept → ExtractionMethodScheme. ACORD_TEMPLATE(1)|OCR(2)|LLM(3)|VISION(4)|RULE_BASED(5)|MANUAL(6).']
+  Overall_Confidence_PC     decimal(5,4)  [note: 'Aggregate confidence across all fields [0.0000, 1.0000]. Computed as weighted mean of per-field confidences. Evaluated against cdip:gate-extraction-confidence threshold. Drives HITL escalation decisions.']
+  Total_Fields_NO           int           [note: 'Total number of fields extracted.']
+  Total_Entities_NO         int           [note: 'Total number of entities extracted.']
+  Is_Complete_CD            boolean       [default: false, note: 'Whether all expected fields were extracted.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟠 Layer 4 — Extraction Result
+    OWL: cdi:ExtractionResult a owl:Class, prov:Entity
+    Aggregate output of a single extraction activity on a single document
+    cdi:hasExtractedField → ExtractedField (1:N)
+    cdi:hasExtractedEntity → ExtractedEntity (1:N)
+    SHACL: ExtractionResultShape — must have ≥ 1 extracted field
+    prov:wasGeneratedBy → ExtractionActivity
+
+    **Process Ontology:** Generated at cdip:ExtractionStage by ExtractionAgent.
+      Overall_Confidence_PC is the primary metric for cdip:gate-extraction-confidence.
+      Results are consumed by:
+      - cdip:AgentLookupStage — extracted fields used as lookup query parameters
+      - cdip:ValidationStage — fields validated against SHACL shapes and business rules
+      - cdip:HITLReviewStage — corrected fields update this result record
+    **Provenance:** prov:wasGeneratedBy → ExtractionActivity. Is_Complete_CD
+      indicates whether all expected fields were successfully extracted. Incomplete
+      results may trigger HITL escalation for manual field completion.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_ExtrResult_Document']
+    Activity_ID [name: 'IX_ExtrResult_Activity']
+    Extraction_Method_CD [name: 'IX_ExtrResult_Method']
+    Overall_Confidence_PC [name: 'IX_ExtrResult_Confidence']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTRACTED FIELD — Pre-Validation Field (Layer 4)
+// cdi:ExtractedField | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ExtractedField [headercolor: #ffe0cc] {
+  Field_ID                  guid          [pk, not null, note: 'PK — UUID v4 extracted field identifier.']
+  Result_ID                 guid          [not null, ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. cdi:hasExtractedField (N:1).']
+  Field_Name_NM             varchar(255)  [not null, note: 'Ontology-aligned field name e.g. ins-claims:claimNumber. cdi:fieldName.']
+  Raw_Value_TX              text          [not null, note: 'Raw extracted value before normalization. cdi:rawValue.']
+  Normalized_Value_TX       text          [note: 'Type-coerced value after normalization. cdi:normalizedValue.']
+  Normalized_Datatype_CD    varchar(50)   [note: 'XSD datatype of normalized value: xsd:dateTime, xsd:decimal, xsd:string.']
+  Confidence_PC             decimal(5,4)  [note: 'Field extraction confidence [0.0000, 1.0000]. cdi:extractionConfidence. SHACL: minInclusive 0.0, maxInclusive 1.0. Individual field scores contribute to ExtractionResult.Overall_Confidence_PC. Below cdip:gate-extraction-confidence threshold → flagged for HITL review.']
+  Extraction_Method_CD      int           [note: 'FK concept → ExtractionMethodScheme. Method used for this specific field.']
+  Ontology_Property_TX      varchar(500)  [note: 'Target ontology property URI. cdi:ontologyPropertyURI. xsd:anyURI.']
+  ACORD_Mapping_ID          guid          [ref: > ACORDFieldMapping.Mapping_ID, note: 'FK → ACORDFieldMapping. cdi:hasACORDMapping. For ACORD-standard documents.']
+  Page_Number_NO            int           [note: 'Page where field was extracted.']
+  Validation_Status_CD      varchar(20)   [default: 'PENDING', note: 'Field-level validation: PENDING|VALID|INVALID|CORRECTED. Updated at cdip:ValidationStage (VALID/INVALID) and cdip:HITLReviewStage (CORRECTED). CORRECTED indicates HITLReviewer modified the value.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Extracted Field (pre-validation)
+    OWL: cdi:ExtractedField a owl:Class, prov:Entity
+    SHACL: ExtractedFieldShape — fieldName, rawValue required, confidence [0.0, 1.0]
+    cdi:hasACORDMapping → ACORDFieldMapping (for ACORD documents)
+    Not yet persisted to canonical claims model
+    Maps to ins-claims ontology properties: claimNumber, claimAmount, lossDate, etc.
+
+    **Process Ontology:** Created at cdip:ExtractionStage. Enriched at
+      cdip:AgentLookupStage (Normalized_Value_TX updated from MDM data).
+      Validated at cdip:ValidationStage — Validation_Status_CD transitions:
+      PENDING → VALID (pass) | INVALID (fail). Corrected at
+      cdip:HITLReviewStage — INVALID → CORRECTED by HITLReviewer.
+    **Persistence:** Only VALID and CORRECTED fields are mapped to
+      ins-claims properties and written to the canonical model at
+      cdip:DownstreamPersistenceStage.
+  '''
+
+  indexes {
+    Result_ID [name: 'IX_ExtrField_Result']
+    Field_Name_NM [name: 'IX_ExtrField_FieldName']
+    Confidence_PC [name: 'IX_ExtrField_Confidence']
+    ACORD_Mapping_ID [name: 'IX_ExtrField_ACORDMapping']
+    Validation_Status_CD [name: 'IX_ExtrField_ValidationStatus']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTRACTED ENTITY — Pre-Validation NER (Layer 4)
+// cdi:ExtractedEntity | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ExtractedEntity [headercolor: #ffe0cc] {
+  Entity_ID                 guid          [pk, not null, note: 'PK — UUID v4 extracted entity identifier.']
+  Result_ID                 guid          [not null, ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. cdi:hasExtractedEntity (N:1).']
+  Entity_Text_TX            varchar(500)  [not null, note: 'Surface text of entity mention.']
+  Entity_Type_CD            varchar(50)   [not null, note: 'Entity type: Person|Organization|Location|Date|Amount|PolicyNumber|ClaimNumber.']
+  Confidence_PC             decimal(5,4)  [note: 'Entity extraction confidence [0.0000, 1.0000].']
+  Start_Offset_NO           int           [note: 'Character start offset in source text.']
+  End_Offset_NO             int           [note: 'Character end offset in source text.']
+  Page_Number_NO            int           [note: 'Page where entity was found.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Extracted Entity (NER, pre-validation)
+    OWL: cdi:ExtractedEntity a owl:Class, prov:Entity
+    Named entity recognition result from unstructured text
+    Maps to ins-claims:Party subtypes, LossLocation, etc.
+
+    **Process Ontology:** Created at cdip:ExtractionStage by ExtractionAgent
+      (typically Activity_Type_CD=3 LLM or 4 VISION for NER). Entity_Type_CD
+      drives downstream party resolution at cdip:AgentLookupStage — Person and
+      Organization entities matched against MDM golden records. Validated at
+      cdip:ValidationStage against SHACL entity shapes.
+    **Relationships:** ExtractedRelationship captures Subject→Object triples
+      between entities (e.g., Person→owns→Vehicle, Claim→hasPolicy→Policy).
+  '''
+
+  indexes {
+    Result_ID [name: 'IX_ExtrEntity_Result']
+    Entity_Type_CD [name: 'IX_ExtrEntity_Type']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXTRACTED RELATIONSHIP — Pre-Validation Relation (Layer 4)
+// cdi:ExtractedRelationship | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ExtractedRelationship [headercolor: #ffe0cc] {
+  Relationship_ID           guid          [pk, not null, note: 'PK — UUID v4 relationship identifier.']
+  Result_ID                 guid          [not null, ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. Parent extraction result.']
+  Subject_Entity_ID         guid          [not null, ref: > ExtractedEntity.Entity_ID, note: 'FK → ExtractedEntity (head/subject).']
+  Object_Entity_ID          guid          [not null, ref: > ExtractedEntity.Entity_ID, note: 'FK → ExtractedEntity (tail/object).']
+  Relation_Type_CD          varchar(255)  [not null, note: 'Ontology relationship type URI e.g. ins-claims:hasPolicy, ins-claims:owns.']
+  Confidence_PC             decimal(5,4)  [note: 'Relationship extraction confidence [0.0000, 1.0000].']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Extracted Relationship (pre-validation)
+    OWL: cdi:ExtractedRelationship a owl:Class, prov:Entity
+    Captures owl:ObjectProperty instances between extracted entities
+    e.g. claimant → policy, loss → location
+    Subject → Relation → Object triple pattern
+
+    **Process Ontology:** Created at cdip:ExtractionStage alongside
+      ExtractedEntity records. Relation_Type_CD maps to ins-claims
+      ontology properties (e.g., ins-claims:hasPolicy, ins-claims:owns).
+      Validated at cdip:ValidationStage against expected relationship
+      cardinalities and domain/range constraints (SHACL shapes).
+      Persisted as RDF triples in knowledge graph at
+      cdip:DownstreamPersistenceStage.
+  '''
+
+  indexes {
+    Result_ID [name: 'IX_ExtrRelation_Result']
+    Subject_Entity_ID [name: 'IX_ExtrRelation_Subject']
+    Object_Entity_ID [name: 'IX_ExtrRelation_Object']
+    Relation_Type_CD [name: 'IX_ExtrRelation_RelType']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA VALIDATION ACTIVITY (Layer 4)
+// cdi:DataValidation | owl:Class, prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table DataValidation [headercolor: #ffe0cc] {
+  Activity_ID               guid          [pk, not null, note: 'PK — UUID v4 validation activity identifier.']
+  Validation_Type_CD        int           [not null, note: 'Subtype discriminator: SHACL(1)|BUSINESS_RULE(2)|CROSS_REFERENCE(3). Maps to cdi:SHACLValidationRun, BusinessRuleValidation, CrossReferenceValidation.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:processedDocument (prov:used).']
+  Extraction_Result_ID      guid          [not null, ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. Data being validated.']
+  Validation_Agent_ID       guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=5, ValidationAgent). prov:wasAssociatedWith. Agent executing validation rules at cdip:ValidationStage.']
+  Started_At_NO             datetime      [not null, note: 'Activity start time. prov:startedAtTime.']
+  Ended_At_NO               datetime      [note: 'Activity end time. prov:endedAtTime.']
+  Duration_NO               int           [note: 'Duration in milliseconds.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Data Validation Activity
+    OWL: cdi:DataValidation a owl:Class, prov:Activity
+    Subtypes (via Validation_Type_CD):
+      SHACL(1) = cdi:SHACLValidationRun — validates against SHACL NodeShapes
+      BUSINESS_RULE(2) = cdi:BusinessRuleValidation — business rules
+      CROSS_REFERENCE(3) = cdi:CrossReferenceValidation — external lookup cross-check
+    cdi:producedReport → ValidationReport (1:1)
+    Triggers HITLReview when validation fails or confidence low
+
+    **Process Ontology:** Executed at cdip:ValidationStage by ValidationAgent.
+      Three validation subtypes run in sequence or parallel:
+      1. SHACL — validates extracted data against SHACL NodeShapes
+         (IngestedDocumentShape, ExtractionResultShape, ExtractedFieldShape, etc.)
+      2. BUSINESS_RULE — applies domain-specific validation logic
+         (e.g., loss date ≤ report date, claim amount within policy limits)
+      3. CROSS_REFERENCE — verifies extracted data against lookup results
+         (e.g., policy exists, claimant matches policy holder)
+    **Decision Gate:** cdip:gate-validation-pass — all validation subtypes
+      must PASS for document to proceed to cdip:DownstreamPersistenceStage.
+      Any FAIL → triggers cdip:gate-hitl-required → cdip:HITLReviewStage.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_DataVal_Document']
+    Validation_Type_CD [name: 'IX_DataVal_Type']
+    Extraction_Result_ID [name: 'IX_DataVal_ExtrResult']
+    Validation_Agent_ID [name: 'IX_DataVal_Agent']
+    Started_At_NO [name: 'IX_DataVal_StartedAt']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VALIDATION REPORT — Validation Output (Layer 4)
+// cdi:ValidationReport | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ValidationReport [headercolor: #ffe0cc] {
+  Report_ID                 guid          [pk, not null, note: 'PK — UUID v4 validation report identifier.']
+  Validation_ID             guid          [unique, not null, ref: > DataValidation.Activity_ID, note: 'FK → DataValidation. cdi:producedReport (1:1). Unique enforces cardinality.']
+  Overall_Result_CD         int           [not null, note: 'Overall result: PASS(1)|FAIL(2)|WARNING(3).']
+  Total_Fields_Validated_NO int           [note: 'Number of fields validated.']
+  Fields_Passed_NO          int           [note: 'Fields passing validation.']
+  Fields_Failed_NO          int           [note: 'Fields failing validation.']
+  Fields_Warning_NO         int           [note: 'Fields with warnings.']
+  SHACL_Conformance_CD      boolean       [note: 'Whether data conforms to SHACL shapes. For SHACL validation type.']
+  Report_Payload_TX         text          [note: 'Serialized per-field validation details. rdf:JSON.']
+  Requires_HITL_CD          boolean       [default: false, note: 'Whether HITL review is recommended. Set to true when Overall_Result_CD=FAIL or Fields_Failed_NO > 0 or confidence thresholds not met. Directly drives cdip:gate-hitl-required decision gate.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Validation Report
+    OWL: cdi:ValidationReport a owl:Class, prov:Entity
+    Per-field pass/fail/warning results
+    SHACL conformance report + business rule evaluation outcomes
+    Drives HITL escalation when Overall_Result = FAIL
+    prov:wasGeneratedBy → DataValidation
+
+    **Process Ontology:** Generated at cdip:ValidationStage by ValidationAgent.
+      Report_Payload_TX contains detailed per-field validation results as
+      JSON — each field mapped to PASS/FAIL/WARNING with reason codes.
+    **Decision Gate:** cdip:gate-validation-pass:
+      - Overall_Result_CD=PASS → proceed to cdip:DownstreamPersistenceStage
+      - Overall_Result_CD=FAIL → Requires_HITL_CD=true → cdip:HITLReviewStage
+      - Overall_Result_CD=WARNING → configurable: auto-proceed or HITL
+    **HITL Trigger:** Requires_HITL_CD flag is the direct input to
+      cdip:gate-hitl-required. When true, HITLReview activity is created
+      with this report linked via Validation_Report_ID.
+  '''
+
+  indexes {
+    Validation_ID [unique, name: 'UX_ValReport_Validation']
+    Overall_Result_CD [name: 'IX_ValReport_Result']
+    Requires_HITL_CD [name: 'IX_ValReport_HITL']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HITL REVIEW — Human-in-the-Loop (Layer 4)
+// cdi:HITLReview | owl:Class, prov:Activity
+// ═══════════════════════════════════════════════════════════════
+
+Table HITLReview [headercolor: #ffe0cc] {
+  Activity_ID               guid          [pk, not null, note: 'PK — UUID v4 HITL review activity identifier.']
+  Document_ID               guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:processedDocument (prov:used).']
+  Extraction_Result_ID      guid          [not null, ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. Data being reviewed.']
+  Validation_Report_ID      guid          [ref: > ValidationReport.Report_ID, note: 'FK → ValidationReport. Report that triggered HITL.']
+  Reviewer_Agent_ID         guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=6, HITLReviewer, Is_Human_CD=true). prov:wasAssociatedWith. Human reviewer who examined and adjudicated the escalated document at cdip:HITLReviewStage.']
+  Review_Outcome_CD         int           [note: 'Outcome: APPROVED(1)|CORRECTED(2)|REJECTED(3). Set by HITLReviewer at cdip:HITLReviewStage. APPROVED → data accepted as-is; CORRECTED → fields modified (Fields_Corrected_NO > 0); REJECTED → document excluded from pipeline.']
+  Fields_Corrected_NO       int           [note: 'Number of fields manually corrected.']
+  Review_Notes_TX           text          [note: 'Reviewer notes/comments.']
+  Started_At_NO             datetime      [not null, note: 'Review start time. prov:startedAtTime.']
+  Ended_At_NO               datetime      [note: 'Review end time. prov:endedAtTime.']
+  Duration_NO               int           [note: 'Duration in milliseconds.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟠 Layer 4 — Human-in-the-Loop Review
+    OWL: cdi:HITLReview a owl:Class, prov:Activity
+    Manual review triggered when confidence < threshold or validation fails
+    prov:wasAssociatedWith → HITLReviewer
+    prov:generated → corrected ExtractionResult
+
+    **Process Ontology:** Executed at cdip:HITLReviewStage by HITLReviewer
+      (Is_Human_CD=true). Triggered by cdip:gate-hitl-required when:
+      - Classification confidence below threshold (cdip:gate-classification-confidence)
+      - Extraction confidence below threshold (cdip:gate-extraction-confidence)
+      - Validation fails (cdip:gate-validation-pass → FAIL)
+      - Lookup returns NO_MATCH or MULTIPLE_MATCHES
+    **Outcomes:**
+      - APPROVED(1) → document proceeds to cdip:DownstreamPersistenceStage
+      - CORRECTED(2) → ExtractedField.Validation_Status_CD updated to CORRECTED,
+        Normalized_Value_TX overwritten, document proceeds to persistence
+      - REJECTED(3) → document marked FAILED in IngestionStatusScheme,
+        pipeline records the rejection in error summary
+    **Provenance:** Full audit trail: who reviewed (Reviewer_Agent_ID),
+      when (Started_At_NO/Ended_At_NO), what changed (Review_Notes_TX,
+      Fields_Corrected_NO), and the triggering ValidationReport.
+    **SLA:** Duration_NO tracked for reviewer productivity metrics.
+      HITL_Escalation_Count_NO on IngestionPipelineRun is incremented.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_HITL_Document']
+    Extraction_Result_ID [name: 'IX_HITL_ExtrResult']
+    Reviewer_Agent_ID [name: 'IX_HITL_Reviewer']
+    Review_Outcome_CD [name: 'IX_HITL_Outcome']
+    Started_At_NO [name: 'IX_HITL_StartedAt']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INGESTION AGENT — Pipeline Participants (PROV-O)
+// cdi:IngestionAgent | owl:Class, prov:Agent
+// ═══════════════════════════════════════════════════════════════
+
+Table IngestionAgent [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, note: 'PK — UUID v4 agent identifier.']
+  Agent_Type_CD             int           [not null, note: 'Discriminator: INTAKE(1)|CLASSIFICATION(2)|EXTRACTION(3)|LOOKUP(4)|VALIDATION(5)|HITL(6)|ORCHESTRATOR(7). cdi:IngestionAgent subtypes. Each type operates at a specific cdip:ProcessStage: 1→DataReception/EmailProcessing/BlobStorage/BatchIngestion, 2→Classification, 3→Extraction, 4→AgentLookup, 5→Validation, 6→HITLReview, 7→all stages (orchestrator).']
+  Agent_Name_NM             varchar(255)  [not null, note: 'Display name. rdfs:label.']
+  Agent_Description_DS      varchar(500)  [note: 'Agent description.']
+  Model_Name_NM             varchar(255)  [note: 'AI/ML model name (for AI agents). e.g. gpt-4o-2025-06.']
+  Model_Version_TX          varchar(50)   [note: 'Model version or checkpoint.']
+  Is_Human_CD               boolean       [not null, default: false, note: 'Whether agent is human (true for HITLReviewer, Agent_Type_CD=6). AI agents (types 1-5, 7) are software prov:SoftwareAgent; human reviewers are prov:Person. Drives HITL workflow routing and reviewer productivity tracking.']
+  Acts_On_Behalf_Of_ID      guid          [ref: > IngestionAgent.Agent_ID, note: 'Self-FK → supervising agent. prov:actedOnBehalfOf. Delegation chain: all sub-agents (types 1-6) delegate to PipelineOrchestrator (type 7). Establishes organizational authority and audit responsibility hierarchy.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟣 Layer 3 — Ingestion Agent (unified table)
+    OWL: cdi:IngestionAgent a owl:Class, prov:Agent
+    Subtypes (via Agent_Type_CD):
+      IntakeAgent(1), ClassificationAgent(2), ExtractionAgent(3),
+      LookupAgent(4), ValidationAgent(5), HITLReviewer(6), PipelineOrchestrator(7)
+    prov:actedOnBehalfOf → Agent (self-FK delegation chain)
+    All sub-agents delegate to PipelineOrchestrator
+
+    **Process Ontology:** Each agent type maps to specific cdip:ProcessStage(s):
+      - IntakeAgent(1) → cdip:DataReceptionStage, cdip:EmailProcessingStage,
+        cdip:BlobStorageStage, cdip:BatchIngestionStage
+      - ClassificationAgent(2) → cdip:ClassificationStage
+      - ExtractionAgent(3) → cdip:ExtractionStage
+      - LookupAgent(4) → cdip:AgentLookupStage
+      - ValidationAgent(5) → cdip:ValidationStage
+      - HITLReviewer(6) → cdip:HITLReviewStage (Is_Human_CD=true)
+      - PipelineOrchestrator(7) → all stages (coordination, gate evaluation)
+    **Delegation:** prov:actedOnBehalfOf establishes chain:
+      IntakeAgent → PipelineOrchestrator → Organization.
+      All AI agent provenance (Model_Name_NM, Model_Version_TX) captured
+      for model governance, reproducibility, and regulatory compliance.
+  '''
+
+  indexes {
+    Agent_Type_CD [name: 'IX_IngAgent_Type']
+    Agent_Name_NM [name: 'IX_IngAgent_Name']
+    Acts_On_Behalf_Of_ID [name: 'IX_IngAgent_ActsOnBehalf']
+    Is_Human_CD [name: 'IX_IngAgent_IsHuman']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACORD FORM DEFINITION — Reference Catalog
+// cdi:ACORDFormDefinition | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table ACORDFormDefinition [headercolor: #ffcccc] {
+  Form_ID                   guid          [pk, not null, note: 'PK — UUID v4 ACORD form definition identifier.']
+  Form_Number_NO            varchar(20)   [not null, note: 'ACORD form number (125, 126, 140, etc.). cdi:acordFormNumber.']
+  Form_Name_NM              varchar(255)  [not null, note: 'Form display name. rdfs:label.']
+  Edition_TX                varchar(20)   [note: 'Form edition date e.g. 2016/01. cdi:acordEdition.']
+  Description_DS            varchar(500)  [note: 'Form description.']
+  Field_Count_NO            int           [note: 'Number of fields in form template.']
+  LOB_CD                    varchar(50)   [note: 'Line of Business this form is associated with.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 Industry Standard — ACORD Form Definition
+    OWL: cdi:ACORDFormDefinition a owl:Class
+    Reference catalog of ACORD form templates
+    Field inventory via ACORDFieldMapping (1:N)
+    Maps ACORD fields → ins-claims ontology properties
+
+    **Process Ontology:** Referenced at cdip:ExtractionStage when
+      Activity_Type_CD=1 (ACORD_PARSING). ClassificationAgent identifies
+      the form number at cdip:ClassificationStage; ExtractionAgent
+      retrieves the matching template from this catalog to drive
+      template-based field extraction. LOB_CD enables form filtering
+      by line of business for multi-LOB carriers.
+  '''
+
+  indexes {
+    Form_Number_NO [name: 'IX_ACORDForm_Number']
+    (Form_Number_NO, Edition_TX) [unique, name: 'UX_ACORDForm_NumberEdition']
+    LOB_CD [name: 'IX_ACORDForm_LOB']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACORD FIELD MAPPING — Field-to-Ontology Map
+// cdi:ACORDFieldMapping | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table ACORDFieldMapping [headercolor: #ffcccc] {
+  Mapping_ID                guid          [pk, not null, note: 'PK — UUID v4 field mapping identifier.']
+  Form_ID                   guid          [not null, ref: > ACORDFormDefinition.Form_ID, note: 'FK → ACORDFormDefinition. Form this field belongs to (1:N).']
+  ACORD_Field_Name_NM       varchar(255)  [not null, note: 'ACORD data dictionary field name.']
+  ACORD_Field_Path_TX       varchar(500)  [note: 'XPath or JSON path in ACORD XML/AL3 structure.']
+  Target_Property_TX        varchar(500)  [not null, note: 'Target ontology property URI. cdi:mapsToProperty. xsd:anyURI.']
+  Data_Type_CD              varchar(50)   [note: 'XSD datatype: xsd:string, xsd:dateTime, xsd:decimal, xsd:boolean.']
+  Is_Required_CD            boolean       [default: false, note: 'Whether this field is required in the ACORD form.']
+  Transformation_TX         text          [note: 'Transformation rules for value mapping (rdf:JSON).']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 Industry Standard — ACORD Field Mapping
+    OWL: cdi:ACORDFieldMapping a owl:Class
+    Maps ACORD form fields → ins-claims ontology properties
+    cdi:mapsToProperty → owl:DatatypeProperty
+    Enables template-based ACORD document parsing
+
+    **Process Ontology:** Used at cdip:ExtractionStage during ACORD_PARSING.
+      ExtractionAgent iterates over mappings for the selected form template,
+      extracts field values using ACORD_Field_Path_TX (XPath/JSONPath),
+      applies Transformation_TX rules, and creates ExtractedField records
+      with ACORD_Mapping_ID back-reference. Target_Property_TX links the
+      extracted field to its canonical ins-claims ontology property.
+  '''
+
+  indexes {
+    Form_ID [name: 'IX_ACORDFieldMap_Form']
+    ACORD_Field_Name_NM [name: 'IX_ACORDFieldMap_FieldName']
+    Target_Property_TX [name: 'IX_ACORDFieldMap_TargetProp']
+    (Form_ID, ACORD_Field_Name_NM) [unique, name: 'UX_ACORDFieldMap_FormField']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACORD TRANSACTION — Parsed ACORD XML Transaction
+// cdi:ACORDTransaction | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table ACORDTransaction [headercolor: #ffcccc] {
+  Transaction_ID            guid          [pk, not null, note: 'PK — UUID v4 ACORD transaction identifier.']
+  Document_ID               guid          [not null, ref: > ACORDDocument.Document_ID, note: 'FK → ACORDDocument. Source document.']
+  Transaction_Code_CD       varchar(50)   [not null, note: 'ACORD transaction code.']
+  Effective_Date_NO         datetime      [note: 'Transaction effective date.']
+  Transaction_Payload_TX    text          [note: 'Serialized ACORD transaction payload (XML or JSON).']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 Industry Standard — ACORD Transaction
+    OWL: cdi:ACORDTransaction a owl:Class, prov:Entity
+    Parsed ACORD XML transaction message
+    Contains transaction code, effective date, structured payload
+
+    **Process Ontology:** Created at cdip:ExtractionStage during ACORD_PARSING
+      when ExtractionAgent parses an ACORD XML or AL3 message. Transaction_Code_CD
+      identifies the ACORD transaction type (NewBusiness, Endorsement, Renewal, Claim).
+      Transaction_Payload_TX preserves the full structured payload for audit and
+      downstream processing at cdip:DownstreamPersistenceStage.
+  '''
+
+  indexes {
+    Document_ID [name: 'IX_ACORDTxn_Document']
+    Transaction_Code_CD [name: 'IX_ACORDTxn_Code']
+    Effective_Date_NO [name: 'IX_ACORDTxn_EffDate']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CONTROLLED VOCABULARIES — SKOS ConceptSchemes
+// cdi:*Scheme | skos:ConceptScheme
+// ═══════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════
+// ██  LAYER 5 — CALPS DOWNSTREAM PERSISTENCE
+// ════════════════════════════════════════════════════════════════
+// cdip:DownstreamPersistenceStage (Stage 10)
+//
+// Purpose:
+//   CALPS stores validated extraction data in its own persistence
+//   layer BEFORE dispatching to the downstream Claim Processing
+//   system. This is the CALPS-internal canonical staging area.
+//   Once staged here as pre-claim the document status transitions:
+//     VALIDATED → PRE_CLAIM (IngestionStatusScheme).
+//   After successful persistence, a PreClaimDocument record
+//   is created and linked to the IngestedDocument via cdi:preClaimAs.
+//   The PreClaimDocument is then transmitted to the downstream
+//   Claim Processing system and materializes as ins-claims:ClaimDocument.
+//
+// Design:
+//   - PreClaimDocument:  The CALPS-side canonical staging record
+//   - PreClaimRecord:    Claim-level data assembled from extraction
+//   - PreClaimPolicyRecord:   Policy reference resolved via MDM lookup
+//   - PreClaimPartyRecord:    Party records enriched from MDM golden records
+//   - PreClaimCoverageRecord: Coverage/LOB data from extraction + RDM lookup
+//   - PreClaimFinancialRecord: Reserve estimates, deductible, payment data
+//   - DownstreamDispatchLog:   Audit trail for dispatch to Claim Processing
+//   - DispatchStatusScheme:    SKOS vocabulary for dispatch lifecycle
+//
+// Flow:
+//   ValidationStage (PASS) / HITLReview (APPROVED) →
+//   DownstreamPersistenceStage → [persist to CALPS L5 tables] →
+//   [dispatch to Claim Processing system] →
+//   PipelineCompletionStage
+// ═══════════════════════════════════════════════════════════════
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM DOCUMENT — CALPS Canonical Staging Record
+// cdi:PreClaimDocument | owl:Class, prov:Entity
+// The L5 record that materializes as ins-claims:ClaimDocument
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimDocument [headercolor: #e1ffe1] {
+  PreClaim_Document_ID     guid          [pk, not null, note: 'PK — UUID v4. The CALPS-side canonical document identifier. Created at cdip:DownstreamPersistenceStage when a document passes cdip:gate-validation-pass (PASS) or cdip:gate-hitl-outcome (APPROVED). This ID is written back to IngestedDocument.PreClaim_Document_ID (cdi:preClaimAs). Becomes ins-claims:ClaimDocument.documentId on dispatch to Claim Processing system.']
+  Source_Document_ID        guid          [not null, ref: > IngestedDocument.Document_ID, note: 'FK → IngestedDocument. cdi:preClaimAs (inverse). Links back to the L2 ingested document that was validated and staged as pre-claim. 1:1 unique — each IngestedDocument produces at most one PreClaimDocument. SHACL: exactly 1.']
+  PreClaim_ID        guid          [not null, ref: > PreClaimRecord.Claim_Record_ID, note: 'FK → PreClaimRecord. cdi:preClaimForClaim. Links this document to the assembled claim record. N:1 — multiple documents can be staged as pre-claim for the same claim.']
+  Document_Type_CD          int           [not null, note: 'FK concept → DocumentTypeScheme. FNOL(1)|ESTIMATE(2)|PHOTO(3)|POLICY_DOC(4)|CORRESPONDENCE(5)|INVOICE(6). Carried forward from IngestedDocument.Document_Type_CD after classification and validation.']
+  Document_Standard_CD      int           [not null, note: 'FK concept → DocumentStandardScheme. ACORD(1)|NON_STANDARD(2). Carried forward from IngestedDocument.Document_Standard_CD.']
+  Canonical_Content_TX      text          [note: 'Normalized/canonical JSON representation of the validated extracted data. rdf:JSON. Contains all validated ExtractedField values mapped to ins-claims ontology properties. Used as the payload for dispatch to Claim Processing system.']
+  Extraction_Result_ID      guid          [ref: > ExtractionResult.Result_ID, note: 'FK → ExtractionResult. The final validated extraction result (post-HITL if applicable). Links the pre-claim document to its extraction provenance.']
+  Validation_Report_ID      guid          [ref: > ValidationReport.Report_ID, note: 'FK → ValidationReport. The final validation report that authorized persistence (Overall_Result_CD=PASS). Audit trail for why this document was accepted.']
+  Overall_Confidence_PC     decimal(5,4)  [not null, note: 'Aggregate confidence score [0.0000, 1.0000] for the pre-claim data. Computed as weighted average of extraction confidence, lookup match scores, and validation results. Carried into ins-claims:ClaimDocument.confidenceScore.']
+  Field_Count_NO            int           [not null, default: 0, note: 'Total count of validated fields staged as pre-claim. Must match count of ExtractedField records with Validation_Status_CD in (VALID, CORRECTED) for the linked Extraction_Result_ID.']
+  ACORD_Transaction_ID      guid          [ref: > ACORDTransaction.Transaction_ID, note: 'FK → ACORDTransaction. Nullable. Set only for ACORD-standard documents. Links to the parsed ACORD transaction record for downstream processing.']
+  Source_Blob_URI_TX        varchar(2000) [not null, note: 'URI to the original document blob in cloud storage. xsd:anyURI. Copied from IngestedDocument.Source_Ref_TX. Preserved for downstream system to retrieve the source artifact.']
+  PreClaim_At_NO           datetime      [not null, note: 'Timestamp when data was staged in CALPS L5 pre-claim store. prov:generatedAtTime. ISO 8601. Marks VALIDATED → PRE_CLAIM state transition.']
+  Dispatch_Status_CD        int           [not null, default: 1, note: 'FK concept → DispatchStatusScheme. PENDING(1)|DISPATCHED(2)|ACKNOWLEDGED(3)|FAILED(4)|RETRYING(5). Tracks whether this document has been successfully sent to the downstream Claim Processing system.']
+  Dispatched_At_NO          datetime      [note: 'Timestamp when dispatched to downstream Claim Processing system. ISO 8601. Null until Dispatch_Status_CD reaches DISPATCHED.']
+  Downstream_Ref_TX         varchar(255)  [note: 'Claim Processing system reference/correlation ID returned on successful dispatch. Used for cross-system traceability. E.g., the ins-claims:ClaimDocument ID assigned by the downstream system.']
+  Source_Request_Processing_ID guid       [note: 'Source Request Processing ID for end-to-end tracking. Inherited from IngestedDocument. Included in the dispatch payload to the claims system for correlation. Enables the claims system to trace this document back to the original intake request.']
+  PreClaim_Agent_ID      guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=7, PipelineOrchestrator). prov:wasAssociatedWith. The agent that executed the persistence operation at cdip:DownstreamPersistenceStage.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number for ETL ordering.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Document
+    OWL: cdi:PreClaimDocument a owl:Class, prov:Entity
+    The CALPS-internal canonical staging record. Created when a document
+    completes validation (PASS) or HITL review (APPROVED). This is the
+    record that materializes as ins-claims:ClaimDocument when dispatched
+    to the downstream Claim Processing system.
+
+    **Lifecycle:**
+      1. ValidationStage (Overall_Result=PASS) or HITLReview (APPROVED)
+      2. DownstreamPersistenceStage creates PreClaimDocument
+      3. IngestedDocument.Ingestion_Status_CD → PRE_CLAIM
+      4. IngestedDocument.PreClaim_Document_ID → this PK
+      5. DownstreamDispatchLog created for dispatch tracking
+      6. Data dispatched to Claim Processing system
+      7. Dispatch_Status_CD updated: DISPATCHED → ACKNOWLEDGED
+      8. PipelineCompletionStage finalizes run metrics
+
+    **Relationships:**
+      - cdi:preClaimAs ← IngestedDocument (1:1, inverse)
+      - cdi:preClaimForClaim → PreClaimRecord (N:1)
+      - cdi:fromExtractionResult → ExtractionResult (N:1)
+      - cdi:fromValidationReport → ValidationReport (N:1)
+      - cdi:hasDispatchLog → DownstreamDispatchLog (1:N)
+      - cdi:preClaimACORDTransaction → ACORDTransaction (N:1, nullable)
+
+    **Cross-Domain:** On dispatch, this record becomes
+      ins-claims:ClaimDocument in the downstream system.
+      Downstream_Ref_TX stores the ins-claims:ClaimDocument.documentId
+      assigned by the Claim Processing system.
+
+    **SHACL:** PreClaimDocumentShape — Source_Document_ID required,
+      PreClaim_ID required, Overall_Confidence_PC in [0,1],
+      Dispatch_Status_CD in DispatchStatusScheme.
+
+    URI Pattern: /pre-claim-documents/{PreClaim_Document_ID}
+  '''
+
+  indexes {
+    Source_Document_ID [unique, name: 'UX_PreClaimDoc_SourceDoc']
+    PreClaim_ID [name: 'IX_PreClaimDoc_Claim']
+    Document_Type_CD [name: 'IX_PreClaimDoc_Type']
+    Dispatch_Status_CD [name: 'IX_PreClaimDoc_DispatchStatus']
+    PreClaim_At_NO [name: 'IX_PreClaimDoc_PreClaimAt']
+    Dispatched_At_NO [name: 'IX_PreClaimDoc_DispatchedAt']
+    Downstream_Ref_TX [name: 'IX_PreClaimDoc_DownstreamRef']
+    PreClaim_Agent_ID [name: 'IX_PreClaimDoc_Agent']
+    Overall_Confidence_PC [name: 'IX_PreClaimDoc_Confidence']
+    Source_Request_Processing_ID [name: 'IX_PreClaimDoc_SourceReqProcID']
+    (Dispatch_Status_CD, PreClaim_At_NO) [name: 'IX_PreClaimDoc_DispatchQueue']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM RECORD — Assembled Claim Data
+// cdi:PreClaimRecord | owl:Class, prov:Entity
+// Claim-level data assembled from extraction + lookup enrichment
+// Maps to ins-claims:Claim on dispatch
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimRecord [headercolor: #e1ffe1] {
+  Claim_Record_ID           guid          [pk, not null, note: 'PK — UUID v4. CALPS-internal claim record identifier. One record per unique claim assembled from extracted data. Multiple IngestedDocuments may contribute to the same claim record.']
+  Claim_Number_TX           varchar(255)  [not null, note: 'Resolved claim number. Mapped from ExtractedField where Ontology_Property_TX = ins-claims:claimNumber. Validated against MDM/ClaimsCore lookup at cdip:AgentLookupStage. UUID or carrier-specific format.']
+  Claim_Status_CD           int           [not null, default: 1, note: 'Claim status at time of persistence. Mapped to ins-claims:ClaimStatusScheme. DRAFT(1)|SUBMITTED(2). CALPS always persists as SUBMITTED since documents have passed validation.']
+  Loss_Date_NO              datetime      [note: 'Date and time of loss event. Mapped from ExtractedField → ins-claims:lossDate. ISO 8601. Validated against business rules (loss date ≤ reported date). Nullable if not extractable from document.']
+  Loss_Description_TX       text          [note: 'Description of the loss event. Mapped from ExtractedField → ins-claims:lossDescription. Free-text from FNOL or claim correspondence.']
+  Cause_Of_Loss_CD          varchar(50)   [note: 'Cause of loss code. Mapped from ExtractedField → ins-claims:causeOfLoss. Resolved via RDM lookup at cdip:AgentLookupStage. E.g., FIRE, WATER, WIND, THEFT, LIABILITY.']
+  Reported_Date_NO          datetime      [note: 'Date claim was reported. Mapped from ExtractedField → ins-claims:reportedDate. ISO 8601. May default to Batch_Received_At_NO if not explicit in document.']
+  Claim_Amount_AM           decimal(19,4) [note: 'Total claimed amount. Mapped from ExtractedField → ins-claims:claimAmount. Precision 19,4 with ISO 4217 currency. Nullable if not determinable from document (estimated post-inspection).']
+  Currency_CD               varchar(3)    [default: 'USD', note: 'ISO 4217 currency code. Default USD for domestic claims. Extracted from document or defaulted based on policy jurisdiction.']
+  Property_Address_TX       varchar(1000) [note: 'Full property address of the loss location. Mapped from ExtractedField → ins-claims:propertyAddress. Enriched via MDM golden record resolution. Used for geo-coding at ins-claims:LossLocation.']
+  Policy_Record_ID          guid          [ref: > PreClaimPolicyRecord.Policy_Record_ID, note: 'FK → PreClaimPolicyRecord. Links claim to its verified policy. N:1 — one policy per claim. Set after MDM/PolicyAdmin lookup verifies policy validity.']
+  Intake_Request_ID         guid          [note: 'FK → cdip:ClaimIntakeRequest.intakeRequestId. Links to the upstream CRPS submission request that initiated this claim intake. Nullable if claim entered via direct email without CRPS routing.']
+  Source_Request_Processing_ID guid       [note: 'Source Request Processing ID for end-to-end tracking. Inherited from IngestionBatch. Passed to the downstream claims system at cdip:DownstreamPersistenceStage. Used as a correlation key between the CDI pipeline and the claims system.']
+  Source_Data_Fields_TX     text          [note: 'JSON payload of source data fields from the upstream submission enriched with system table lookup responses (rdf:JSON). Carried from IngestionBatch and augmented during cdip:AgentLookupStage with SystemTableLookup responses. Dispatched to claims system.']
+  Source_Batch_ID           guid          [ref: > IngestionBatch.Batch_ID, note: 'FK → IngestionBatch. Provenance link to the original intake batch. Enables traceability from pre-claim record back to raw intake.']
+  Assembled_At_NO           datetime      [not null, note: 'Timestamp when the claim record was assembled/created in CALPS L5. prov:generatedAtTime. ISO 8601.']
+  Assembled_By_Agent_ID     guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=7, PipelineOrchestrator). prov:wasAssociatedWith. The orchestrator agent that assembled this claim record.']
+  Enrichment_Summary_TX     text          [note: 'JSON summary of MDM/RDM enrichment applied. rdf:JSON. Contains: fields enriched, lookup match scores, MDM golden record IDs resolved. Audit trail for data lineage.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Record
+    OWL: cdi:PreClaimRecord a owl:Class, prov:Entity
+    Assembled claim-level data from validated extraction results,
+    enriched by MDM/RDM lookups. One record per unique claim.
+    Multiple documents (FNOL, photos, estimates) may contribute
+    to the same claim record.
+
+    **Maps to ins-claims on dispatch:**
+      - Claim_Number_TX → ins-claims:claimNumber
+      - Loss_Date_NO → ins-claims:lossDate
+      - Loss_Description_TX → ins-claims:lossDescription
+      - Cause_Of_Loss_CD → ins-claims:causeOfLoss
+      - Reported_Date_NO → ins-claims:reportedDate
+      - Claim_Amount_AM → ins-claims:claimAmount
+      - Property_Address_TX → ins-claims:propertyAddress
+
+    **Relationships:**
+      - cdi:preClaimForClaim ← PreClaimDocument (1:N)
+      - cdi:hasPreClaimPolicy → PreClaimPolicyRecord (N:1)
+      - cdi:hasPreClaimParty → PreClaimPartyRecord (1:N)
+      - cdi:hasPreClaimCoverage → PreClaimCoverageRecord (1:N)
+      - cdi:hasPreClaimFinancial → PreClaimFinancialRecord (1:N)
+
+    **Provenance:** Assembled from ExtractedField records where
+      Ontology_Property_TX maps to ins-claims properties. Enrichment
+      from MDM/RDM lookups recorded in Enrichment_Summary_TX.
+
+    URI Pattern: /pre-claim-records/{Claim_Record_ID}
+  '''
+
+  indexes {
+    Claim_Number_TX [unique, name: 'UX_PreClaim_Number']
+    Policy_Record_ID [name: 'IX_PreClaim_Policy']
+    Source_Batch_ID [name: 'IX_PreClaim_Batch']
+    Assembled_At_NO [name: 'IX_PreClaim_AssembledAt']
+    Cause_Of_Loss_CD [name: 'IX_PreClaim_CauseOfLoss']
+    Claim_Status_CD [name: 'IX_PreClaim_Status']
+    Intake_Request_ID [name: 'IX_PreClaim_IntakeReq']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM POLICY RECORD — Verified Policy Reference
+// cdi:PreClaimPolicyRecord | owl:Class, prov:Entity
+// Policy data resolved from extraction + PolicyAdmin/MDM lookup
+// Maps to ins-claims:Policy on dispatch
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimPolicyRecord [headercolor: #e1ffe1] {
+  Policy_Record_ID          guid          [pk, not null, note: 'PK — UUID v4. CALPS-internal policy reference identifier.']
+  Policy_Number_TX          varchar(255)  [not null, note: 'Verified policy number. Mapped from ExtractedField → ins-claims:Policy. Validated against PolicyAdmin system at cdip:AgentLookupStage (EXACT_MATCH required for persistence).']
+  Policy_Effective_Date_NO  datetime      [note: 'Policy effective/inception date. Resolved from PolicyAdmin lookup. Used for coverage verification (loss date must fall within policy period).']
+  Policy_Expiry_Date_NO     datetime      [note: 'Policy expiration date. Resolved from PolicyAdmin lookup. Loss events after expiry date are flagged.']
+  Policy_Type_CD            varchar(50)   [note: 'Policy type: COMMERCIAL_PROPERTY|GENERAL_LIABILITY|COMMERCIAL_AUTO|UMBRELLA|BOP. Resolved from PolicyAdmin or RDM lookup.']
+  Policyholder_Party_ID     guid          [ref: > PreClaimPartyRecord.Party_Record_ID, note: 'FK → PreClaimPartyRecord. The named insured / policyholder. Resolved from MDM golden record.']
+  LOB_CD                    varchar(50)   [note: 'Line of Business code. Resolved from RDM lookup. E.g., CP (Commercial Property), GL (General Liability), CA (Commercial Auto).']
+  MDM_Policy_Ref_TX         varchar(255)  [note: 'MDM/PolicyAdmin system golden record reference ID. External system identifier for cross-system traceability.']
+  Lookup_Match_Score_PC     decimal(5,4)  [note: 'MDM/PolicyAdmin match confidence [0.0000, 1.0000]. Must be ≥ threshold (default 0.95) for auto-persistence. Lower scores require HITL verification.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Policy Record
+    OWL: cdi:PreClaimPolicyRecord a owl:Class, prov:Entity
+    Verified policy reference resolved from extraction + PolicyAdmin lookup.
+
+    **Maps to ins-claims on dispatch:**
+      - Policy_Number_TX → ins-claims:Policy (identified by policy number)
+      - Policy_Type_CD, LOB_CD → policy classification properties
+      - Policyholder_Party_ID → ins-claims:Party via PartyRole
+
+    **Validation Rules:**
+      - Policy must be active (Effective_Date ≤ Loss_Date ≤ Expiry_Date)
+      - Lookup_Match_Score_PC ≥ 0.95 for auto-acceptance
+      - Policy must exist in PolicyAdmin (EXACT_MATCH or verified FUZZY_MATCH)
+
+    URI Pattern: /pre-claim-policies/{Policy_Record_ID}
+  '''
+
+  indexes {
+    Policy_Number_TX [unique, name: 'UX_PreClaimPolicy_Number']
+    Policyholder_Party_ID [name: 'IX_PreClaimPolicy_Holder']
+    LOB_CD [name: 'IX_PreClaimPolicy_LOB']
+    Policy_Type_CD [name: 'IX_PreClaimPolicy_Type']
+    MDM_Policy_Ref_TX [name: 'IX_PreClaimPolicy_MDMRef']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM PARTY RECORD — MDM-Enriched Party (Golden Record)
+// cdi:PreClaimPartyRecord | owl:Class, prov:Entity
+// Party records enriched from MDM golden records
+// Maps to ins-claims:Party (Organization | NaturalPerson) on dispatch
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimPartyRecord [headercolor: #e1ffe1] {
+  Party_Record_ID           guid          [pk, not null, note: 'PK — UUID v4. CALPS-internal party record identifier.']
+  Claim_Record_ID           guid          [not null, ref: > PreClaimRecord.Claim_Record_ID, note: 'FK → PreClaimRecord. cdi:hasPreClaimParty (N:1). Links this party to the claim.']
+  Party_Role_CD             varchar(50)   [not null, note: 'Role of this party in the claim. Values: INSURED|CLAIMANT|AGENT|BROKER|ADJUSTER|VENDOR|ATTORNEY|WITNESS. Maps to ins-claims:PartyRole on dispatch.']
+  Party_Type_CD             varchar(20)   [not null, note: 'Party type discriminator: ORGANIZATION|NATURAL_PERSON. Maps to ins-claims:Organization (owl:disjointWith ins-claims:NaturalPerson).']
+  Party_Name_NM             varchar(500)  [not null, note: 'Full party name. For ORGANIZATION: legal entity name. For NATURAL_PERSON: "Last, First Middle". Enriched from MDM golden record if EXACT_MATCH.']
+  Tax_ID_TX                 varchar(50)   [note: 'Tax identifier: EIN (Organization) or SSN/ITIN (NaturalPerson). Masked for display. Resolved from MDM golden record.']
+  Email_TX                  varchar(500)  [note: 'Primary email address. May originate from EmailMessage.From_Address_TX or MDM enrichment.']
+  Phone_TX                  varchar(50)   [note: 'Primary phone number. E.164 format. From extraction or MDM enrichment.']
+  Address_TX                varchar(1000) [note: 'Full mailing address. Standardized via MDM address resolution.']
+  MDM_Party_Ref_TX          varchar(255)  [note: 'MDM golden record reference ID. External system identifier for cross-system traceability. Set when MDM lookup returns EXACT_MATCH.']
+  Lookup_Match_Score_PC     decimal(5,4)  [note: 'MDM match confidence [0.0000, 1.0000]. EXACT_MATCH=1.0000, FUZZY_MATCH=variable. Carried for audit trail.']
+  Is_Primary_CD             boolean       [not null, default: false, note: 'Whether this is the primary party (named insured/claimant) for the claim. Exactly one party per claim should be primary.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Party Record
+    OWL: cdi:PreClaimPartyRecord a owl:Class, prov:Entity
+    Party records enriched from MDM golden records. Supports all party
+    roles in the claim: insured, claimant, agent, broker, adjuster, etc.
+
+    **Maps to ins-claims on dispatch:**
+      - Party_Name_NM → ins-claims:Party (Organization or NaturalPerson)
+      - Party_Role_CD → ins-claims:PartyRole
+      - Is_Primary_CD → primary party link via ins-claims:involves
+
+    **MDM Resolution:**
+      Extracted party names/IDs matched against MDM golden records at
+      cdip:AgentLookupStage. EXACT_MATCH auto-enriches; FUZZY_MATCH
+      or NO_MATCH escalated to HITL for verification.
+
+    URI Pattern: /pre-claim-parties/{Party_Record_ID}
+  '''
+
+  indexes {
+    Claim_Record_ID [name: 'IX_PreClaimParty_Claim']
+    Party_Role_CD [name: 'IX_PreClaimParty_Role']
+    Party_Name_NM [name: 'IX_PreClaimParty_Name']
+    MDM_Party_Ref_TX [name: 'IX_PreClaimParty_MDMRef']
+    (Claim_Record_ID, Party_Role_CD) [name: 'IX_PreClaimParty_ClaimRole']
+    (Claim_Record_ID, Is_Primary_CD) [name: 'IX_PreClaimParty_Primary']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM COVERAGE RECORD — Coverage / LOB Data
+// cdi:PreClaimCoverageRecord | owl:Class, prov:Entity
+// Coverage details from extraction + RDM code resolution
+// Maps to ins-claims:Coverage on dispatch
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimCoverageRecord [headercolor: #e1ffe1] {
+  Coverage_Record_ID        guid          [pk, not null, note: 'PK — UUID v4. CALPS-internal coverage record identifier.']
+  Claim_Record_ID           guid          [not null, ref: > PreClaimRecord.Claim_Record_ID, note: 'FK → PreClaimRecord. cdi:hasPreClaimCoverage (N:1). Links coverage to claim.']
+  Coverage_Type_CD          varchar(100)  [not null, note: 'Coverage type: BUILDING|CONTENTS|BUSINESS_INTERRUPTION|GENERAL_LIABILITY|PROFESSIONAL_LIABILITY|INLAND_MARINE. Resolved from RDM coverage code lookup.']
+  Coverage_Code_CD          varchar(50)   [note: 'ISO/ACORD coverage code. Resolved from RDM lookup at cdip:AgentLookupStage. E.g., 0800 (Building), 0810 (Contents), 0850 (Business Income).']
+  Coverage_Limit_AM         decimal(19,4) [note: 'Coverage limit amount. Mapped from ExtractedField → ins-claims:coverageLimit. Precision 19,4. Validated against PolicyAdmin lookup data.']
+  Deductible_AM             decimal(19,4) [note: 'Deductible amount. Mapped from ExtractedField → ins-claims:deductibleAmount. Precision 19,4. Validated against PolicyAdmin lookup data.']
+  Currency_CD               varchar(3)    [default: 'USD', note: 'ISO 4217 currency code.']
+  Is_Applicable_CD          boolean       [not null, default: true, note: 'Whether this coverage applies to the claimed loss. Determined by cross-referencing coverage type with cause of loss code.']
+  RDM_Coverage_Ref_TX       varchar(255)  [note: 'RDM reference data code for this coverage. External system cross-reference.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Coverage Record
+    OWL: cdi:PreClaimCoverageRecord a owl:Class, prov:Entity
+    Coverage details resolved from extraction and RDM code lookup.
+
+    **Maps to ins-claims on dispatch:**
+      - Coverage_Type_CD → ins-claims:Coverage
+      - Coverage_Limit_AM → ins-claims:coverageLimit
+      - Deductible_AM → ins-claims:deductibleAmount
+      - ins-claims:appliesTo → PreClaimRecord.Property (via claim)
+
+    **Validation Rules:**
+      - Coverage must exist on the policy (verified via PolicyAdmin)
+      - Coverage_Code_CD must resolve in RDM (valid ISO/ACORD code)
+      - Limit and deductible must be > 0 (SHACL constraint)
+
+    URI Pattern: /pre-claim-coverages/{Coverage_Record_ID}
+  '''
+
+  indexes {
+    Claim_Record_ID [name: 'IX_PreClaimCoverage_Claim']
+    Coverage_Type_CD [name: 'IX_PreClaimCoverage_Type']
+    Coverage_Code_CD [name: 'IX_PreClaimCoverage_Code']
+    (Claim_Record_ID, Coverage_Type_CD) [unique, name: 'UX_PreClaimCoverage_ClaimType']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// PRE-CLAIM FINANCIAL RECORD — Reserves, Payments, Deductibles
+// cdi:PreClaimFinancialRecord | owl:Class, prov:Entity
+// Financial data assembled from extraction + business rules
+// Maps to ins-claims:Reserve / ins-claims:Payment on dispatch
+// ─────────────────────────────────────────────────────────────
+
+Table PreClaimFinancialRecord [headercolor: #e1ffe1] {
+  Financial_Record_ID       guid          [pk, not null, note: 'PK — UUID v4. CALPS-internal financial record identifier.']
+  Claim_Record_ID           guid          [not null, ref: > PreClaimRecord.Claim_Record_ID, note: 'FK → PreClaimRecord. cdi:hasPreClaimFinancial (N:1). Links financial record to claim.']
+  Financial_Type_CD         varchar(50)   [not null, note: 'Financial record type: CASE_RESERVE|EXPENSE_RESERVE|INITIAL_PAYMENT_ESTIMATE|DEDUCTIBLE_APPLIED|SUBROGATION_POTENTIAL. Determines mapping to ins-claims:Reserve or ins-claims:Payment.']
+  Amount_AM                 decimal(19,4) [not null, note: 'Financial amount. Precision 19,4. Maps to ins-claims:reserveAmount or ins-claims:paymentAmount depending on Financial_Type_CD.']
+  Currency_CD               varchar(3)    [not null, default: 'USD', note: 'ISO 4217 currency code.']
+  Coverage_Record_ID        guid          [ref: > PreClaimCoverageRecord.Coverage_Record_ID, note: 'FK → PreClaimCoverageRecord. Links financial amount to specific coverage line. Nullable for claim-level amounts not allocated to specific coverage.']
+  Calculation_Method_CD     varchar(50)   [note: 'How the amount was determined: EXTRACTED (from document), CALCULATED (business rule), LOOKUP (from policy data), ESTIMATED (HITL reviewer estimate). Audit trail for the amount source.']
+  Calculation_Notes_TX      text          [note: 'Free-text notes explaining the financial calculation. Used by adjusters when reviewing in the Claim Processing system.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟢 Layer 5 — CALPS Pre-Claim Financial Record
+    OWL: cdi:PreClaimFinancialRecord a owl:Class, prov:Entity
+    Financial data assembled from extraction and business rules.
+
+    **Maps to ins-claims on dispatch:**
+      - CASE_RESERVE, EXPENSE_RESERVE → ins-claims:Reserve
+      - INITIAL_PAYMENT_ESTIMATE → ins-claims:Payment (estimate)
+      - DEDUCTIBLE_APPLIED → ins-claims:Coverage.deductibleAmount
+      - SUBROGATION_POTENTIAL → ins-claims:Subrogation (flagged)
+
+    **Business Rules:**
+      - Case reserve = Claim_Amount - Deductible (initial estimate)
+      - Expense reserve = configurable % of case reserve
+      - Amounts validated against coverage limits
+
+    URI Pattern: /pre-claim-financials/{Financial_Record_ID}
+  '''
+
+  indexes {
+    Claim_Record_ID [name: 'IX_PreClaimFinancial_Claim']
+    Financial_Type_CD [name: 'IX_PreClaimFinancial_Type']
+    Coverage_Record_ID [name: 'IX_PreClaimFinancial_Coverage']
+    (Claim_Record_ID, Financial_Type_CD) [name: 'IX_PreClaimFinancial_ClaimType']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// DOWNSTREAM DISPATCH LOG — Dispatch Audit Trail
+// cdi:DownstreamDispatchLog | owl:Class, prov:Activity
+// Tracks each dispatch attempt to the Claim Processing system
+// ─────────────────────────────────────────────────────────────
+
+Table DownstreamDispatchLog [headercolor: #e1ffe1] {
+  Dispatch_Log_ID           guid          [pk, not null, note: 'PK — UUID v4. Dispatch log entry identifier. One entry per dispatch attempt (supports retry tracking).']
+  PreClaim_Document_ID     guid          [not null, ref: > PreClaimDocument.PreClaim_Document_ID, note: 'FK → PreClaimDocument. cdi:hasDispatchLog (N:1). Links to the pre-claim document being dispatched. Multiple log entries per document (initial + retries).']
+  Dispatch_Status_CD        int           [not null, note: 'FK concept → DispatchStatusScheme. PENDING(1)|DISPATCHED(2)|ACKNOWLEDGED(3)|FAILED(4)|RETRYING(5). Status of this specific dispatch attempt.']
+  Dispatch_Attempted_At_NO  datetime      [not null, note: 'Timestamp of dispatch attempt. ISO 8601. prov:startedAtTime.']
+  Dispatch_Completed_At_NO  datetime      [note: 'Timestamp when dispatch completed (success or failure). prov:endedAtTime. Null while PENDING.']
+  Dispatch_Method_CD        varchar(50)   [not null, note: 'Dispatch method: API (REST/SOAP call to Claim Processing system) | MESSAGE_QUEUE (async message via Azure Service Bus / RabbitMQ / Kafka) | FILE_TRANSFER (SFTP/blob-to-blob) | BATCH_EXPORT (bulk CSV/JSON export). Determines the integration pattern.']
+  Dispatch_Endpoint_TX      varchar(2000) [note: 'Target endpoint URI for the dispatch. xsd:anyURI. API URL, queue name, or file transfer path.']
+  Request_Payload_Hash_TX   varchar(64)   [note: 'SHA-256 hash of the dispatch request payload. Integrity verification between CALPS and Claim Processing system.']
+  Response_Status_CD        varchar(20)   [note: 'HTTP status code or protocol-specific response: 200|201|202|400|500|TIMEOUT|NACK. Null for async dispatch until acknowledgment received.']
+  Response_Payload_TX       text          [note: 'Response from downstream Claim Processing system. rdf:JSON. Contains: acknowledgment ID, assigned ins-claims:ClaimDocument ID, validation warnings from downstream, error details if failed.']
+  Error_Message_TX          text          [note: 'Error details if dispatch failed. Contains error code, error description, and retry recommendation. Null on success.']
+  Retry_Count_NO            int           [not null, default: 0, note: 'Number of retry attempts for this dispatch. Incremented on each RETRYING → DISPATCHED cycle. Max retries configurable (default 3). Exceeding max retries transitions to FAILED.']
+  Source_Request_Processing_ID guid       [note: 'Source Request Processing ID passed to the downstream claims system. Inherited from PreClaimDocument → IngestedDocument → IngestionBatch. Enables end-to-end traceability from the original intake request through to the claims system acknowledgment.']
+  Source_Data_Fields_TX     text          [note: 'JSON payload of source data fields dispatched to claims system (rdf:JSON). Contains the upstream submission context (loss description, policy reference, insured party, etc.) and system table lookup responses. Assembled from IngestionBatch.Source_Data_Fields_TX enriched with SystemTableLookup responses.']
+  System_Table_Response_TX  text          [note: 'JSON payload of system table lookup responses (rdf:JSON). Captured during cdip:AgentLookupStage from SystemTableLookup (Lookup_Type_CD=4). Contains resolved source request context and system reference data. Passed to claims system as part of the dispatch payload.']
+  Dispatch_Agent_ID         guid          [ref: > IngestionAgent.Agent_ID, note: 'FK → IngestionAgent (Agent_Type_CD=7, PipelineOrchestrator). prov:wasAssociatedWith. The agent that executed this dispatch attempt.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟢 Layer 5 — Downstream Dispatch Log
+    OWL: cdi:DownstreamDispatchLog a owl:Class, prov:Activity
+    Audit trail for each dispatch attempt to the downstream
+    Claim Processing system. Supports retry tracking, error
+    diagnosis, and end-to-end latency monitoring.
+
+    **Lifecycle:**
+      1. PENDING — dispatch queued
+      2. DISPATCHED — payload sent to Claim Processing system
+      3. ACKNOWLEDGED — downstream system confirmed receipt
+      4. FAILED — dispatch error (timeout, validation rejection, etc.)
+      5. RETRYING — retry scheduled after transient failure
+
+    **Relationships:**
+      - cdi:hasDispatchLog ← PreClaimDocument (N:1)
+      - prov:wasAssociatedWith → PipelineOrchestrator
+
+    **Integration Patterns:**
+      - API: Synchronous REST/SOAP call with immediate response
+      - MESSAGE_QUEUE: Async via Azure Service Bus / Kafka with ACK
+      - FILE_TRANSFER: SFTP / blob-to-blob with polling for confirmation
+      - BATCH_EXPORT: Bulk export for batch-mode downstream systems
+
+    **SLA Monitoring:** Dispatch_Attempted_At to Dispatch_Completed_At
+      measures integration latency. Retry_Count_NO flags unreliable
+      downstream connections.
+
+    URI Pattern: /dispatch-logs/{Dispatch_Log_ID}
+  '''
+
+  indexes {
+    PreClaim_Document_ID [name: 'IX_DispatchLog_PreClaimDoc']
+    Dispatch_Status_CD [name: 'IX_DispatchLog_Status']
+    Dispatch_Attempted_At_NO [name: 'IX_DispatchLog_AttemptedAt']
+    Dispatch_Method_CD [name: 'IX_DispatchLog_Method']
+    Retry_Count_NO [name: 'IX_DispatchLog_RetryCount']
+    (PreClaim_Document_ID, Dispatch_Attempted_At_NO) [name: 'IX_DispatchLog_DocAttempt']
+    (Dispatch_Status_CD, Retry_Count_NO) [name: 'IX_DispatchLog_StatusRetry']
+    Source_Request_Processing_ID [name: 'IX_DispatchLog_SourceReqProcID']
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
+// DISPATCH STATUS SCHEME — SKOS Vocabulary for Dispatch Lifecycle
+// cdi:DispatchStatusScheme | skos:ConceptScheme
+// ─────────────────────────────────────────────────────────────
+
+Table DispatchStatusScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'PENDING|DISPATCHED|ACKNOWLEDGED|FAILED|RETRYING. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Dispatch Status
+    Controls: PreClaimDocument.Dispatch_Status_CD,
+              DownstreamDispatchLog.Dispatch_Status_CD
+    5 concepts for dispatch lifecycle:
+      PENDING(1) → queued for dispatch to Claim Processing system
+      DISPATCHED(2) → payload sent, awaiting acknowledgment
+      ACKNOWLEDGED(3) → downstream confirmed receipt and acceptance
+      FAILED(4) → dispatch error or downstream rejection
+      RETRYING(5) → retry scheduled after transient failure
+    skos:ConceptScheme URI: cdi:DispatchStatusScheme
+
+    **State Machine:**
+      PENDING → DISPATCHED → ACKNOWLEDGED (success path)
+      PENDING → DISPATCHED → FAILED → RETRYING → DISPATCHED (retry path)
+      RETRYING → FAILED (max retries exceeded, terminal failure)
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_DispatchStatus_Notation']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ENUMERATIONS — CALPS Persistence Layer
+// ═══════════════════════════════════════════════════════════════
+
+Enum DispatchStatus {
+  PENDING       [note: 'Queued for dispatch to Claim Processing system']
+  DISPATCHED    [note: 'Payload sent to downstream system, awaiting acknowledgment']
+  ACKNOWLEDGED  [note: 'Downstream Claim Processing system confirmed receipt']
+  FAILED        [note: 'Dispatch failed — timeout, validation rejection, or system error']
+  RETRYING      [note: 'Retry scheduled after transient failure']
+}
+
+Enum DispatchMethod {
+  API            [note: 'Synchronous REST/SOAP call to Claim Processing system']
+  MESSAGE_QUEUE  [note: 'Async message via Azure Service Bus / Kafka']
+  FILE_TRANSFER  [note: 'SFTP / blob-to-blob file transfer']
+  BATCH_EXPORT   [note: 'Bulk CSV/JSON export for batch-mode systems']
+}
+
+Enum FinancialType {
+  CASE_RESERVE              [note: 'Case-level reserve estimate for the claim']
+  EXPENSE_RESERVE           [note: 'Expense reserve (adjusting, legal, etc.)']
+  INITIAL_PAYMENT_ESTIMATE  [note: 'Initial payment estimate from extraction']
+  DEDUCTIBLE_APPLIED        [note: 'Deductible amount applied to coverage']
+  SUBROGATION_POTENTIAL     [note: 'Potential subrogation recovery amount']
+}
+
+Enum CalculationMethod {
+  EXTRACTED   [note: 'Amount directly extracted from document text']
+  CALCULATED  [note: 'Amount computed by business rule engine']
+  LOOKUP      [note: 'Amount retrieved from policy/coverage data']
+  ESTIMATED   [note: 'Amount estimated by HITL reviewer']
+}
+
+Enum PartyRole {
+  INSURED   [note: 'Named insured / policyholder']
+  CLAIMANT  [note: 'Person or entity filing the claim']
+  AGENT     [note: 'Insurance agent / producer']
+  BROKER    [note: 'Insurance broker']
+  ADJUSTER  [note: 'Claims adjuster']
+  VENDOR    [note: 'Repair vendor / contractor']
+  ATTORNEY  [note: 'Legal representative']
+  WITNESS   [note: 'Witness to loss event']
+}
+
+Enum ClaimPreClaimStatus {
+  DRAFT     [note: 'Claim record being assembled — not yet fully populated']
+  SUBMITTED [note: 'Claim record complete and ready for dispatch']
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CONTROLLED VOCABULARIES — SKOS ConceptSchemes
+// cdi:*Scheme | skos:ConceptScheme
+// ═══════════════════════════════════════════════════════════════

@@ -1,0 +1,120 @@
+flowchart TB
+    subgraph ProcessStages["CDI Process Pipeline Stages"]
+        direction TB
+        
+        subgraph Reception["L1: Data Reception"]
+            DR[("DataReceptionStage")]
+            EC["EmailChannel"]
+            PC["PortalChannel"]
+            AC["APIChannel"]
+            FMS["FaxMailScanChannel"]
+            EC --> DR
+            PC --> DR
+            AC --> DR
+            FMS --> DR
+        end
+        
+        subgraph EmailProc["L2: Email Processing"]
+            EP[("EmailProcessingStage")]
+            SSG{"SpamSecurityGate"}
+            DR --> EP
+            EP --> SSG
+        end
+        
+        subgraph BlobStore["L3: Blob Storage"]
+            BS[("BlobStorageStage")]
+            SSG -->|Clean| BS
+        end
+        
+        subgraph BatchIng["L4: Batch Ingestion"]
+            BI[("BatchIngestionStage")]
+            BS --> BI
+        end
+        
+        subgraph Classification["L5: Classification"]
+            CS[("ClassificationStage")]
+            CCG{"ClassificationConfidenceGate"}
+            DTG{"DocumentTypeGate"}
+            BI --> CS
+            CS --> CCG
+            CCG -->|High Confidence| DTG
+        end
+        
+        subgraph Extraction["L6: Extraction"]
+            ES[("ExtractionStage")]
+            ACORD["ACORDParsingStep"]
+            OCR["OCRExtractionStep"]
+            LLM["LLMExtractionStep"]
+            VIS["VisionExtractionStep"]
+            DTG -->|ACORD| ACORD
+            DTG -->|Non-Standard| OCR
+            OCR --> LLM
+            LLM --> VIS
+            ACORD --> ES
+            VIS --> ES
+        end
+        
+        subgraph AgentLookup["L7: Agent Lookup"]
+            AL[("AgentLookupStage")]
+            MDM["MDMLookupStep"]
+            RD["ReferenceDataLookupStep"]
+            MF["MainframeLookupStep"]
+            ST["SystemTableLookupStep"]
+            LMG{"LookupMatchGate"}
+            ES --> AL
+            AL --> MDM
+            AL --> RD
+            AL --> MF
+            AL --> ST
+            MDM --> LMG
+            RD --> LMG
+            MF --> LMG
+            ST --> LMG
+        end
+        
+        subgraph Validation["L8: Validation"]
+            VS[("ValidationStage")]
+            VRG{"ValidationResultGate"}
+            LMG --> VS
+            VS --> VRG
+        end
+        
+        subgraph HITL["L9: HITL Review"]
+            HS[("HITLReviewStage")]
+            HA["HITLAssignment"]
+            SDR["SourceDocumentReview"]
+            EVR["ExtractedValuesReview"]
+            ORR["OutcomeResultsReview"]
+            HCR["HITLClassificationReview"]
+            HOG{"HITLOutcomeGate"}
+            VRG -->|FAIL/WARNING| HS
+            CCG -->|Low Confidence| HCR
+            HS --> HA
+            HA --> SDR
+            SDR --> EVR
+            EVR --> ORR
+            ORR --> HOG
+            HCR --> HOG
+        end
+        
+        subgraph Downstream["L10: Downstream"]
+            DS[("DownstreamPersistenceStage")]
+            PC_END[("PipelineCompletionStage")]
+            VRG -->|PASS| DS
+            HOG -->|APPROVED| DS
+            HOG -->|CORRECTED| VS
+            DS --> PC_END
+        end
+    end
+    
+    style DR fill:#e1f5fe
+    style EP fill:#e1f5fe
+    style BS fill:#e1f5fe
+    style BI fill:#e1f5fe
+    style CS fill:#fff3e0
+    style ES fill:#fff3e0
+    style AL fill:#e8f5e9
+    style VS fill:#fce4ec
+    style HS fill:#f3e5f5
+    style DS fill:#e8eaf6
+    style PC_END fill:#c8e6c9

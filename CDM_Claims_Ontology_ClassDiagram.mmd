@@ -1,0 +1,133 @@
+---
+title: CDM — Commercial Property Insurance Claims Ontology (Layer 5)
+config:
+  class:
+    hideEmptyMembersBox: true
+  themeVariables:
+    fontSize: 20px
+---
+classDiagram
+    direction TB
+
+    namespace CoreEntities {
+        class Claim {
+            +string claimNumber
+            +decimal claimAmount
+            +dateTime reportedDate
+        }
+        class Property {
+            +string propertyAddress
+        }
+        class Policy {
+            <<Commercial Insurance Policy>>
+        }
+        class Loss {
+            +dateTime lossDate
+            +string lossDescription
+        }
+        class LossLocation {
+            +WKT geometry
+        }
+        class Coverage {
+            +decimal deductibleAmount
+            +decimal coverageLimit
+        }
+    }
+
+    namespace Parties {
+        class Party {
+            <<Abstract>>
+        }
+        class Organization
+        class NaturalPerson
+        class PartyRole
+    }
+
+    namespace Financial {
+        class Reserve {
+            +decimal reserveAmount
+        }
+        class Payment {
+            +decimal paymentAmount
+        }
+    }
+
+    namespace Investigation {
+        class Inspection
+        class Estimate
+        class ClaimDocument {
+            +decimal confidenceScore
+        }
+    }
+
+    namespace Legal {
+        class Litigation
+        class Subrogation
+    }
+
+    %% Party Inheritance
+    Organization --|> Party
+    NaturalPerson --|> Party
+
+    %% Core Relationships
+    Claim "1" --> "1" Policy : hasPolicy
+    Claim "1" --> "1..*" Property : owns
+    Claim "1" --> "1" Loss : hasLoss
+    Property "1" --> "1" LossLocation : locatedAt
+    Coverage "*" --> "1" Property : appliesTo
+
+    %% Party Relationships
+    Claim "1" --> "*" PartyRole : involves
+    PartyRole "*" --> "1" Party : hasParty
+    Claim "1" --> "0..1" Party : assignedTo
+
+    %% Financial Relationships
+    Claim "1" --> "*" Reserve : hasReserve
+    Claim "1" --> "*" Payment : hasPayment
+    Payment "1" --> "1" Party : paidTo
+
+    %% Investigation Relationships
+    Claim "1" --> "*" ClaimDocument : hasDocument
+    Property "1" --> "*" Inspection : hasInspection
+    Inspection "1" --> "1" Party : performedBy
+    Inspection "1" --> "*" Estimate : hasEstimate
+    Estimate "*" --> "1" Party : preparedBy
+
+    %% Legal Relationships
+    Claim "1" --> "0..1" Litigation : hasLitigation
+    Claim "1" --> "*" Subrogation : hasSubrogation
+    Subrogation "*" --> "1" Party : against
+
+    %% Loss detail
+    Loss "*" --> "1" CauseOfLoss : causeOfLoss
+
+    class CauseOfLoss {
+        <<SKOS Concept>>
+    }
+
+    %% Styling
+    classDef coreClass fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#1B5E20
+    classDef partyClass fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#E65100
+    classDef finClass fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#B71C1C
+    classDef investClass fill:#d4e8ff,stroke:#0066cc,stroke-width:2px,color:#006064
+    classDef legalClass fill:#e1ffe1,stroke:#009900,stroke-width:1px,color:#4A148C
+    classDef skosClass fill:#fff0cc,stroke:#cc9900,stroke-width:1px,color:#BF360C
+
+    class Claim coreClass
+    class Property coreClass
+    class Policy coreClass
+    class Loss coreClass
+    class LossLocation coreClass
+    class Coverage coreClass
+    class Party partyClass
+    class Organization partyClass
+    class NaturalPerson partyClass
+    class PartyRole partyClass
+    class Reserve finClass
+    class Payment finClass
+    class Inspection investClass
+    class Estimate investClass
+    class ClaimDocument investClass
+    class Litigation legalClass
+    class Subrogation legalClass
+    class CauseOfLoss skosClass

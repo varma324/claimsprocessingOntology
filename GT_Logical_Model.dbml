@@ -1,0 +1,2063 @@
+// ============================================================
+// LOGICAL DATA MODEL - Ground Truth Collection Objects
+// ============================================================
+// Based on: Ground Truth Ontology (GroundTruth_Ontology.ttl)
+// Aligned with: W3C PROV-O, Web Annotation, Schema.org, MLCommons Croissant,
+//               AWS SageMaker Ground Truth Patterns
+// Standards: OWL 2 DL, PROV-O, SKOS, SHACL, Web Annotation Data Model,
+//            NIST AI RMF, EU AI Act, Google Model Cards, FAIR Principles
+// Version: 1.1.0 | Date: 2026-02-08
+// Namespace: https://enterprise.example.org/ontology/groundtruth/v1.0#
+// Prefix: gt
+// Reference: GroundTruth_Ontology.ttl, GT_Conceptual_Model.dbml
+// ============================================================
+
+Project GroundTruthCollectionObjects_Logical {
+  database_type: 'Logical'
+  Note: '''
+    # Ground Truth Collection Objects — Logical Data Model
+
+    ## Source
+    Ground Truth Ontology (GroundTruth_Ontology.ttl v1.1.0)
+    aligned with GT Conceptual Model (GT_Conceptual_Model.dbml)
+    and CDM Logical Model conventions (CDM_Logical_Model.dbml)
+
+    ## Standards Compliance
+    - **W3C PROV-O**: Provenance tracking for all entities and activities
+    - **W3C Web Annotation**: Annotation structure (oa:Annotation, oa:hasTarget)
+    - **Schema.org/Dataset**: Dataset metadata (schema:Dataset, schema:version)
+    - **MLCommons Croissant**: ML dataset interoperability (cr:Dataset)
+    - **SageMaker GT**: Manifest-based data management patterns
+    - **OWL 2 DL**: Class hierarchy, property restrictions
+    - **SKOS**: Controlled vocabularies (12 ConceptSchemes)
+    - **SHACL**: Validation shapes (8 NodeShapes)
+    - **NIST AI RMF**: Responsible AI governance (Govern, Map, Measure, Manage)
+    - **EU AI Act**: Risk classification (Unacceptable, High, Limited, Minimal)
+    - **Google Model Cards**: Model transparency documentation
+    - **FAIR Principles**: Findable, Accessible, Interoperable, Reusable
+
+    ## Naming Conventions (from CDM Logical Model)
+    | Suffix | Meaning | Datatype |
+    |--------|---------|----------|
+    | _ID | Identifiers | GUID (UUID v4) |
+    | _CD | Codes | INT (constrained list) or VARCHAR |
+    | _NM | Names | VARCHAR(255) |
+    | _AM | Amounts | DECIMAL(19,4) + ISO 4217 currency |
+    | _PC | Percentages/Scores | DECIMAL(5,2) range [0.00, 1.00] |
+    | _NO | Numbers/Dates | DATETIME/INT/VARCHAR |
+    | _DS | Descriptions | VARCHAR(500) |
+    | _TX | Text | TEXT (unlimited) |
+
+    ## Audit Columns (Layer 1 — System Metadata)
+    Every entity includes: Created_On_NO, Modified_On_NO, State_Code_CD,
+    Status_Code_CD, Import_Sequence_NO, Overridden_Created_On_NO
+
+    ## Color Coding (GT-specific)
+    - 🟢 #e1ffe1 = Validated GT entities (curated datasets, accepted annotations)
+    - 🔵 #d4e8ff = Source Documents & Ingestion
+    - 🟠 #ffe0cc = Extraction & ML Activities
+    - 🟣 #ffe1f5 = Agents (Human, AI, Orchestrator)
+    - ⚪ #f0f0f0 = System Audit, Quality Metrics, Versioning, Junctions
+    - 🔴 #ffcccc = SKOS Concept Schemes (controlled vocabularies)
+    - 🟡 #fffacd = Agentic Trace Entities
+    - 🟡 #fff0cc = Reference Data / Catalogs
+    - 🟤 #d4a574 = Regulatory Compliance & Data Governance (v1.1)
+    - 🔶 #e8785e = Responsible AI & Model Governance (v1.1)
+    - 🔷 #b0c4de = Drift Detection & Active Learning (v1.1)
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATASET ENTITIES (Layer 5 - Curated Collections)
+// gt:GroundTruthDataset | owl:Class, prov:Entity, schema:Dataset
+// ═══════════════════════════════════════════════════════════════
+
+Table GroundTruthDataset [headercolor: #e1ffe1] {
+  Dataset_ID                guid          [pk, not null, note: 'PK — UUID v4 dataset identifier. gt:datasetId. owl:FunctionalProperty.']
+  Title_NM                  varchar(255)  [not null, note: 'Dataset display title. dcterms:title. schema:name.']
+  Description_DS            varchar(500)  [note: 'Dataset description. dcterms:description. schema:description.']
+  Version_TX                varchar(30)   [not null, note: 'Semantic version MAJOR.MINOR.PATCH. schema:version. SHACL: pattern ^\\d+\\.\\d+\\.\\d+$']
+  Domain_Ontology_TX        varchar(500)  [not null, note: 'URI to domain ontology. gt:hasDomainOntology. owl:FunctionalProperty. xsd:anyURI.']
+  Dataset_Type_CD           varchar(50)   [not null, note: 'Discriminator: DocumentParsing|AgenticWorkflow. owl:disjointWith enforced.']
+  Previous_Version_ID       guid          [ref: > GroundTruthDataset.Dataset_ID, note: 'Self-FK → prior version. prov:wasRevisionOf. Enables version chain.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number for ETL ordering.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 5 — Curated GT Dataset
+    OWL: gt:GroundTruthDataset a owl:Class, prov:Entity, schema:Dataset
+    Subtypes (via Dataset_Type_CD): DocumentParsingDataset, AgenticWorkflowDataset
+    SHACL: DatasetShape — must have datasetId, title, version, domainOntology
+    prov:wasRevisionOf → previous version (self-FK)
+    MLCommons Croissant: cr:Dataset alignment
+    URI Pattern: /datasets/{Dataset_ID}
+  '''
+
+  indexes {
+    Title_NM [name: 'IX_Dataset_Title']
+    Version_TX [name: 'IX_Dataset_Version']
+    Dataset_Type_CD [name: 'IX_Dataset_Type']
+    (Title_NM, Version_TX) [unique, name: 'UX_Dataset_TitleVersion']
+    Previous_Version_ID [name: 'IX_Dataset_PreviousVersion']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SOURCE DOCUMENT (Layer 2 - Ingestion)
+// gt:SourceDocument | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table SourceDocument [headercolor: #d4e8ff] {
+  Document_ID               guid          [pk, not null, note: 'PK — UUID v4 document identifier. gt:documentId.']
+  Source_Ref_TX              varchar(2000) [not null, note: 'URI to storage: S3, GCS, Azure Blob, local path. gt:sourceRef. xsd:anyURI. SageMaker manifest source-ref pattern.']
+  Format_CD                 varchar(100)  [not null, note: 'MIME type: application/pdf, image/tiff, image/jpeg. dcterms:format. IANA Media Types.']
+  Page_Count_NO             int           [note: 'Total pages in document. gt:pageCount. SHACL: ≥ 1 for multi-page.']
+  Document_Type_CD          int           [not null, ref: > DocumentTypeScheme.Concept_ID, note: 'FK concept → DocumentTypeScheme. FNOL(1)|ESTIMATE(2)|PHOTO(3)|POLICY_DOC(4)|CORRESPONDENCE(5)|INVOICE(6). gt:DocumentTypeScheme.']
+  Hash_SHA256_TX            varchar(64)   [not null, note: 'Content integrity hash. gt:hashSHA256. Fixed 64 hex chars. SHACL: pattern ^[a-f0-9]{64}$']
+  File_Size_NO              bigint        [note: 'File size in bytes. schema:contentSize.']
+  Ingestion_Date_NO         datetime      [not null, note: 'When document was ingested into the system. prov:generatedAtTime.']
+  Attributed_To_Agent_ID    guid          [ref: > Agent.Agent_ID, note: 'FK → Agent (intake agent). prov:wasAttributedTo.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Source Document
+    OWL: gt:SourceDocument a owl:Class, prov:Entity
+    SHACL: SourceDocumentShape — documentId, sourceRef, format, hash required
+    SageMaker manifest-ref pattern: source-ref → URI
+    prov:wasAttributedTo → intake agent
+    URI Pattern: /documents/{Document_ID}
+  '''
+
+  indexes {
+    Hash_SHA256_TX [unique, name: 'UX_SourceDocument_Hash']
+    Document_Type_CD [name: 'IX_SourceDocument_Type']
+    Format_CD [name: 'IX_SourceDocument_Format']
+    Ingestion_Date_NO [name: 'IX_SourceDocument_IngestionDate']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GROUND TRUTH RECORD — Abstract Base (Layer 5)
+// gt:GroundTruthRecord | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table GroundTruthRecord [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, note: 'PK — UUID v4 record identifier. gt:annotationId.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:hasRecord (1:N).']
+  Record_Type_CD            varchar(50)   [not null, note: 'Discriminator: DocumentAnnotation|AgenticTrace. owl:disjointWith enforced.']
+  Attributed_To_Agent_ID    guid          [ref: > Agent.Agent_ID, note: 'FK → Agent (creator). prov:wasAttributedTo. Primary attribution.']
+  Generated_By_Activity_ID  guid          [ref: > Activity.Activity_ID, note: 'FK → Activity. prov:wasGeneratedBy. Activity that produced this record.']
+  Annotation_Timestamp_NO   datetime      [not null, note: 'When annotation/trace was created. prov:generatedAtTime. ISO 8601.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 5 — Ground Truth Record (abstract base)
+    OWL: gt:GroundTruthRecord a owl:Class, prov:Entity
+    Subtypes (via Record_Type_CD): DocumentAnnotation, AgenticTraceRecord
+    prov:wasAttributedTo → Agent
+    prov:wasGeneratedBy → Activity
+    prov:generatedAtTime → xsd:dateTime
+    URI Pattern: /records/{Record_ID}
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_GTRecord_Dataset']
+    Record_Type_CD [name: 'IX_GTRecord_Type']
+    Attributed_To_Agent_ID [name: 'IX_GTRecord_Agent']
+    Generated_By_Activity_ID [name: 'IX_GTRecord_Activity']
+    Annotation_Timestamp_NO [name: 'IX_GTRecord_Timestamp']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT ANNOTATION (Layer 3 - Ground Truth)
+// gt:DocumentAnnotation | owl:Class, prov:Entity, oa:Annotation
+// ═══════════════════════════════════════════════════════════════
+
+Table DocumentAnnotation [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > GroundTruthRecord.Record_ID, note: 'PK/FK → GroundTruthRecord (IS-A). Supertype join.']
+  Source_Document_ID        guid          [not null, ref: > SourceDocument.Document_ID, note: 'FK → SourceDocument. gt:hasSourceDocument. oa:hasTarget.']
+  Annotation_Type_CD        varchar(50)   [not null, note: 'Subtype discriminator: FieldExtraction|EntityMention|RelationAnnotation|LayoutAnnotation|ClassificationLabel.']
+  Confidence_Score_PC       decimal(5,4)  [note: 'Extraction confidence [0.0000, 1.0000]. gt:confidenceScore. SHACL: ConfidenceScoreShape.']
+  Validation_Status_CD      int           [not null, default: 1, ref: > ValidationStatusScheme.Concept_ID, note: 'FK concept → ValidationStatusScheme. PENDING(1)|ACCEPTED(2)|REJECTED(3)|DISPUTED(4). gt:ValidationStatusScheme.']
+  Extraction_Method_CD      varchar(50)   [note: 'Method: manual|ocr+rule|llm-extraction|model-assisted. gt:extractionMethod.']
+  Page_Number_NO            int           [note: '1-based page number within source document. gt:pageNumber.']
+  Ontology_Mapping_TX       varchar(500)  [note: 'URI → domain ontology class/property. gt:ontologyMapping. xsd:anyURI.']
+  Validated_Against_ID      guid          [ref: > GoldStandard.GoldStandard_ID, note: 'FK → GoldStandard. gt:validatedAgainst. Reference correct answer.']
+  Annotation_Motivation_CD  varchar(50)   [note: 'oa:motivatedBy: identifying|classifying|describing|tagging|linking. W3C Web Annotation.']
+  OCR_Text_TX               varchar(2000) [note: 'Raw OCR text at annotation target location. gt:ocrText.']
+  OCR_Confidence_PC         decimal(5,4)  [note: 'OCR engine confidence [0.0000, 1.0000]. gt:ocrConfidence.']
+  Annotator_Agreement_PC    decimal(5,4)  [note: 'Inter-annotator agreement score / Cohen Kappa [0.0000, 1.0000]. gt:annotatorAgreement.']
+  Contains_PII_CD           boolean       [default: false, note: 'Whether annotation contains PII. gt:containsPII.']
+
+  Note: '''
+    🟢 Layer 3 — Document Annotation
+    OWL: gt:DocumentAnnotation rdfs:subClassOf gt:GroundTruthRecord, oa:Annotation
+    Subtypes (via Annotation_Type_CD): FieldExtraction, EntityMention,
+      RelationAnnotation, LayoutAnnotation, ClassificationLabel
+    SHACL: FieldExtractionShape — UUID, fieldName, fieldValue, sourceDoc, agent, timestamp
+    oa:motivatedBy → oa:identifying | oa:classifying | oa:describing
+    prov:wasAttributedTo → Agent (inherited from GroundTruthRecord)
+    prov:wasGeneratedBy → LabelingActivity (inherited)
+  '''
+
+  indexes {
+    Source_Document_ID [name: 'IX_DocAnnotation_SourceDoc']
+    Annotation_Type_CD [name: 'IX_DocAnnotation_Type']
+    Validation_Status_CD [name: 'IX_DocAnnotation_ValidationStatus']
+    Page_Number_NO [name: 'IX_DocAnnotation_Page']
+    Validated_Against_ID [name: 'IX_DocAnnotation_GoldStandard']
+    (Source_Document_ID, Page_Number_NO) [name: 'IX_DocAnnotation_DocPage']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// FIELD EXTRACTION — Structured Field from Document
+// gt:FieldExtraction rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table FieldExtraction [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Field_Name_NM             varchar(255)  [not null, note: 'Ontology-aligned field name e.g. ins-claims:claimNumber. gt:fieldName. Maps to domain property URI.']
+  Field_Value_TX            text          [not null, note: 'Raw extracted/labeled value. gt:fieldValue.']
+  Normalized_Value_TX       text          [note: 'Type-coerced value: dateTime, decimal, etc. gt:normalizedValue. Post-normalization.']
+  Normalized_Datatype_CD    varchar(50)   [note: 'XSD datatype of normalized value: xsd:dateTime, xsd:decimal, xsd:string.']
+
+  Note: '''
+    🟢 Layer 3 — Field Extraction GT
+    OWL: gt:FieldExtraction rdfs:subClassOf gt:DocumentAnnotation
+    Maps to ins-claims ontology properties:
+      claimNumber, claimAmount, lossDate, policyNumber, etc.
+    SHACL: FieldExtractionShape — fieldName, fieldValue required
+  '''
+
+  indexes {
+    Field_Name_NM [name: 'IX_FieldExtraction_FieldName']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ENTITY MENTION — Named Entity Recognition
+// gt:EntityMention rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table EntityMention [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Entity_Text_TX            varchar(500)  [not null, note: 'Surface text of the entity mention. gt:entityText.']
+  Entity_Type_CD            varchar(50)   [not null, note: 'Entity type: Person|Organization|Location|Date|Amount|PolicyNumber|ClaimNumber. gt:entityType.']
+  Start_Offset_NO           int           [note: 'Character start offset in source text. oa:start (TextPositionSelector).']
+  End_Offset_NO             int           [note: 'Character end offset in source text. oa:end (TextPositionSelector).']
+
+  Note: '''
+    🟢 Layer 3 — Entity Mention GT
+    OWL: gt:EntityMention rdfs:subClassOf gt:DocumentAnnotation
+    NER annotation in unstructured text
+    Maps to ins-claims:Party subtypes, LossLocation, etc.
+    oa:hasSelector → oa:TextPositionSelector (start, end offsets)
+  '''
+
+  indexes {
+    Entity_Type_CD [name: 'IX_EntityMention_Type']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RELATION ANNOTATION — Relationship Between Entities
+// gt:RelationAnnotation rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table RelationAnnotation [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Subject_Record_ID         guid          [not null, ref: > DocumentAnnotation.Record_ID, note: 'FK → DocumentAnnotation head entity. gt:subjectAnnotation.']
+  Object_Record_ID          guid          [not null, ref: > DocumentAnnotation.Record_ID, note: 'FK → DocumentAnnotation tail entity. gt:objectAnnotation.']
+  Relation_Type_CD          varchar(255)  [not null, note: 'Ontology relationship type URI. gt:relationType. e.g. ins-claims:hasPolicy, ins-claims:owns.']
+
+  Note: '''
+    🟢 Layer 3 — Relation Annotation GT
+    OWL: gt:RelationAnnotation rdfs:subClassOf gt:DocumentAnnotation
+    Captures owl:ObjectProperty instances between entities
+    e.g. ins-claims:hasPolicy, ins-claims:owns
+    Subject → Relation → Object triple pattern
+  '''
+
+  indexes {
+    Subject_Record_ID [name: 'IX_RelationAnnotation_Subject']
+    Object_Record_ID [name: 'IX_RelationAnnotation_Object']
+    Relation_Type_CD [name: 'IX_RelationAnnotation_RelType']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LAYOUT ANNOTATION — Document Layout Analysis
+// gt:LayoutAnnotation rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table LayoutAnnotation [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Layout_Type_CD            int           [not null, ref: > LayoutTypeScheme.Concept_ID, note: 'FK concept → LayoutTypeScheme. TABLE(1)|HEADER(2)|PARAGRAPH(3)|FIGURE(4)|SIGNATURE(5)|CHECKBOX(6)|LOGO(7)|FOOTER(8). gt:LayoutTypeScheme.']
+  Parent_Region_ID          guid          [ref: > LayoutAnnotation.Record_ID, note: 'Self-FK → parent layout region. gt:parentRegion. Hierarchy: Page → Section → Table → Cell.']
+  Reading_Order_NO          int           [note: 'Logical reading order sequence. gt:readingOrder. 1-based.']
+
+  Note: '''
+    🟢 Layer 3 — Layout Annotation GT
+    OWL: gt:LayoutAnnotation rdfs:subClassOf gt:DocumentAnnotation
+    Hierarchical document structure analysis
+    Supports containment: Page → Section → Table → Cell
+    Parent self-reference enables tree traversal
+  '''
+
+  indexes {
+    Layout_Type_CD [name: 'IX_LayoutAnnotation_Type']
+    Parent_Region_ID [name: 'IX_LayoutAnnotation_Parent']
+    Reading_Order_NO [name: 'IX_LayoutAnnotation_ReadOrder']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CLASSIFICATION LABEL — Document/Section Classification
+// gt:ClassificationLabel rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table ClassificationLabel [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Label_NM                  varchar(255)  [not null, note: 'Classification label value. gt:labelValue.']
+  Taxonomy_URI_TX           varchar(500)  [note: 'URI to classification taxonomy/scheme. gt:taxonomyURI. xsd:anyURI.']
+  Label_Confidence_PC       decimal(5,4)  [note: 'Classification confidence [0.0000, 1.0000]. gt:labelConfidence.']
+
+  Note: '''
+    🟢 Layer 3 — Classification Label GT
+    OWL: gt:ClassificationLabel rdfs:subClassOf gt:DocumentAnnotation
+    Whole-document or section-level classification
+    e.g. Document type: FNOL, Estimate, Correspondence
+    oa:motivatedBy → oa:classifying
+  '''
+
+  indexes {
+    Label_NM [name: 'IX_ClassificationLabel_Label']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RETRIEVAL RELEVANCE ANNOTATION — RAG Ground Truth
+// gt:RetrievalRelevanceAnnotation rdfs:subClassOf gt:DocumentAnnotation
+// ═══════════════════════════════════════════════════════════════
+
+Table RetrievalRelevanceAnnotation [headercolor: #e1ffe1] {
+  Record_ID                 guid          [pk, not null, ref: > DocumentAnnotation.Record_ID, note: 'PK/FK → DocumentAnnotation (IS-A).']
+  Query_Text_TX             text          [not null, note: 'Natural language query submitted to retrieval system. gt:queryText.']
+  Retrieved_Passage_TX      text          [not null, note: 'Text passage/chunk retrieved from vector store. gt:retrievedPassage.']
+  Retrieval_Rank_NO         int           [not null, note: 'Position in result set, 1-based. gt:retrievalRank. Used for nDCG, MRR.']
+  Relevance_Grade_CD        int           [not null, ref: > RelevanceGradeScheme.Concept_ID, note: 'FK concept → RelevanceGradeScheme. PERFECT(1)|HIGHLY_RELEVANT(2)|RELEVANT(3)|MARGINALLY_RELEVANT(4)|NOT_RELEVANT(5). gt:RelevanceGradeScheme.']
+  Vector_Score_PC           decimal(10,6) [note: 'Raw similarity/distance score from vector store. gt:vectorScore. Scale depends on metric.']
+  Chunk_ID_TX               varchar(255)  [note: 'Identifier of the chunk/vector in the store. gt:chunkId.']
+  Passage_Start_Offset_NO   int           [note: 'Character offset of passage start in source document. gt:passageStartOffset.']
+  Passage_End_Offset_NO     int           [note: 'Character offset of passage end in source document. gt:passageEndOffset.']
+  Vector_Store_ID           guid          [ref: > VectorStoreSource.Vector_Store_ID, note: 'FK → VectorStoreSource. gt:hasVectorStoreSource. Retrieval provenance.']
+
+  Note: '''
+    🟢 Layer 3 — RAG Retrieval Relevance GT
+    OWL: gt:RetrievalRelevanceAnnotation rdfs:subClassOf gt:DocumentAnnotation
+    Ground truth for RAG retrieval quality evaluation.
+    Query-document-passage triple with graded relevance judgment.
+    Enables: precision@k, nDCG, MRR, passage-level recall
+    gt:hasVectorStoreSource → VectorStoreSource (provenance)
+    oa:motivatedBy → oa:identifying
+    Inherits: Source_Document_ID, Confidence_Score_PC, Validation_Status_CD from DocumentAnnotation
+  '''
+
+  indexes {
+    Vector_Store_ID [name: 'IX_RetrievalRelevance_VectorStore']
+    Relevance_Grade_CD [name: 'IX_RetrievalRelevance_Grade']
+    Retrieval_Rank_NO [name: 'IX_RetrievalRelevance_Rank']
+    Chunk_ID_TX [name: 'IX_RetrievalRelevance_ChunkID']
+    (Vector_Store_ID, Retrieval_Rank_NO) [name: 'IX_RetrievalRelevance_StoreRank']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BOUNDING BOX — Visual Annotation Selector
+// gt:BoundingBox | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table BoundingBox [headercolor: #d4e8ff] {
+  BoundingBox_ID            guid          [pk, not null, note: 'PK — UUID v4 bounding box identifier.']
+  Annotation_ID             guid          [not null, ref: > DocumentAnnotation.Record_ID, note: 'FK → DocumentAnnotation. gt:hasBoundingBox. oa:hasSelector.']
+  X_NO                      decimal(10,4) [not null, note: 'X coordinate of origin (top-left). gt:bbX. Pixel or normalized [0,1].']
+  Y_NO                      decimal(10,4) [not null, note: 'Y coordinate of origin (top-left). gt:bbY. Pixel or normalized [0,1].']
+  Width_NO                  decimal(10,4) [not null, note: 'Width of bounding box. gt:bbWidth.']
+  Height_NO                 decimal(10,4) [not null, note: 'Height of bounding box. gt:bbHeight.']
+  Coordinate_System_CD      varchar(20)   [default: 'normalized', note: 'Coordinate system: normalized|pixel. Indicates interpretation of X/Y/W/H.']
+  Page_Number_NO            int           [note: 'Page number the bounding box refers to. Aligns with DocumentAnnotation.Page_Number_NO.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔵 Layer 2 — Visual Annotation Selector
+    OWL: gt:BoundingBox a owl:Class
+    Maps to oa:FragmentSelector pattern
+    Coordinates may be pixel-based or normalized [0,1]
+    Supports multi-region annotations (1 annotation → N bounding boxes)
+  '''
+
+  indexes {
+    Annotation_ID [name: 'IX_BoundingBox_Annotation']
+    (Annotation_ID, Page_Number_NO) [name: 'IX_BoundingBox_AnnotPage']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VECTOR STORE SOURCE — RAG Retrieval Provenance
+// gt:VectorStoreSource | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table VectorStoreSource [headercolor: #d4e8ff] {
+  Vector_Store_ID           guid          [pk, not null, note: 'PK — UUID v4 vector store identifier. gt:vectorStoreId.']
+  Store_Name_NM             varchar(255)  [not null, note: 'Display name of store/index e.g. claims-fnol-embeddings-v2. gt:vectorStoreName.']
+  Provider_CD               varchar(50)   [not null, note: 'Vector DB provider. Pinecone|Weaviate|Qdrant|Milvus|pgvector|ChromaDB|AzureAISearch|OpenSearch|FAISS. gt:vectorStoreProvider.']
+  Endpoint_TX               varchar(2000) [note: 'Connection URI to API endpoint. gt:vectorStoreEndpoint. xsd:anyURI.']
+  Collection_Name_NM        varchar(255)  [note: 'Collection/index/namespace name within the store. gt:collectionName.']
+  Embedding_Model_NM        varchar(255)  [not null, note: 'Embedding model name e.g. text-embedding-3-large. gt:embeddingModelName.']
+  Embedding_Model_Version_TX varchar(30)  [note: 'Embedding model version. gt:embeddingModelVersion.']
+  Embedding_Dimensions_NO   int           [not null, note: 'Vector dimensionality e.g. 768, 1536, 3072. gt:embeddingDimensions.']
+  Distance_Metric_CD        varchar(20)   [not null, note: 'Similarity metric: cosine|dotProduct|euclidean|ip. gt:distanceMetric.']
+  Index_Type_CD             varchar(20)   [note: 'Index algorithm: HNSW|IVF|flat|ANNOY|ScaNN. gt:indexType.']
+  Chunk_Strategy_CD         varchar(30)   [note: 'Chunking strategy: fixed-size|semantic|sentence|paragraph|recursive|page-based. gt:chunkStrategy.']
+  Chunk_Size_NO             int           [note: 'Target chunk size in tokens or characters. gt:chunkSize.']
+  Chunk_Overlap_NO          int           [note: 'Overlap between consecutive chunks in tokens or characters. gt:chunkOverlap.']
+  Total_Documents_NO        int           [note: 'Total source documents indexed. gt:totalDocuments.']
+  Total_Chunks_NO           int           [note: 'Total chunks/vectors in the store. gt:totalChunks.']
+  Last_Indexed_Date_NO      datetime      [note: 'Last indexing/refresh timestamp. gt:lastIndexedDate.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔵 Layer 2 — Vector Store Source
+    OWL: gt:VectorStoreSource a owl:Class, prov:Entity
+    Provenance entity for RAG retrieval pipelines.
+    Captures embedding model, index configuration, chunk strategy,
+    and connection details for vector databases.
+    Referenced by: RetrievalRelevanceAnnotation.Vector_Store_ID (FK)
+    Supports: Pinecone, Weaviate, Qdrant, Milvus, pgvector,
+    ChromaDB, Azure AI Search, OpenSearch, FAISS
+    URI Pattern: /vectorstores/{Vector_Store_ID}
+  '''
+
+  indexes {
+    Store_Name_NM [name: 'IX_VectorStore_Name']
+    Provider_CD [name: 'IX_VectorStore_Provider']
+    Embedding_Model_NM [name: 'IX_VectorStore_EmbeddingModel']
+    (Provider_CD, Collection_Name_NM) [unique, name: 'UX_VectorStore_ProviderCollection']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AGENTIC TRACE RECORD (Layer 3 - Ground Truth)
+// gt:AgenticTraceRecord | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table AgenticTraceRecord [headercolor: #fffacd] {
+  Record_ID                 guid          [pk, not null, ref: > GroundTruthRecord.Record_ID, note: 'PK/FK → GroundTruthRecord (IS-A). Supertype join.']
+  Trace_ID_TX               varchar(100)  [unique, not null, note: 'Business key trace identifier. gt:traceId. Unique within system.']
+  Task_Description_TX       text          [not null, note: 'Natural language task given to agent. gt:taskDescription.']
+  Actual_Outcome_TX         text          [note: 'What the agent produced. gt:actualOutcome.']
+  Expected_Outcome_ID       guid          [ref: > GoldStandard.GoldStandard_ID, note: 'FK → GoldStandard. gt:hasExpectedOutcome. Reference correct result.']
+  Outcome_Correctness_CD    int           [ref: > CorrectnessScheme.Concept_ID, note: 'FK concept → CorrectnessScheme. CORRECT(1)|PARTIALLY_CORRECT(2)|INCORRECT(3)|UNNECESSARY(4)|MISSING(5). gt:CorrectnessScheme.']
+  Total_Latency_NO          int           [note: 'Total execution time in milliseconds. gt:totalLatencyMs.']
+  Total_Tokens_NO           int           [note: 'Total LLM tokens consumed (input + output). gt:totalTokensUsed.']
+  Total_Tool_Calls_NO       int           [note: 'Number of tool/function invocations. gt:totalToolCalls.']
+  Total_Steps_NO            int           [note: 'Total plan steps executed. Derived count.']
+
+  Note: '''
+    🟡 Layer 3 — Agentic Trace GT
+    OWL: gt:AgenticTraceRecord rdfs:subClassOf gt:GroundTruthRecord
+    Complete agent workflow execution trace
+    SHACL: AgenticTraceShape — traceId, taskDescription, ≥1 step, ≥1 agent
+    gt:hasExpectedOutcome → GoldStandard
+    prov:wasAttributedTo → Orchestrator | LLMAgent
+    Three-dimensional evaluation: tool selection × input × output correctness
+  '''
+
+  indexes {
+    Trace_ID_TX [unique, name: 'UX_AgenticTrace_TraceID']
+    Expected_Outcome_ID [name: 'IX_AgenticTrace_GoldStandard']
+    Outcome_Correctness_CD [name: 'IX_AgenticTrace_Correctness']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PLAN STEP RECORD — Single Step in Agentic Trace
+// gt:PlanStepRecord | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table PlanStepRecord [headercolor: #fffacd] {
+  Step_ID                   guid          [pk, not null, note: 'PK — UUID v4 step identifier.']
+  Trace_ID                  guid          [not null, ref: > AgenticTraceRecord.Record_ID, note: 'FK → AgenticTraceRecord. gt:hasStep (1:N, ordered).']
+  Step_Order_NO             int           [not null, note: 'Position in execution sequence. gt:stepOrder. 1-based.']
+  Step_Type_CD              int           [not null, ref: > StepTypeScheme.Concept_ID, note: 'FK concept → StepTypeScheme. REASONING(1)|TOOL_USE(2)|DELEGATION(3)|DECISION(4)|OBSERVATION(5). gt:StepTypeScheme.']
+  Step_Input_TX             text          [note: 'Input context/prompt for this step. gt:stepInput.']
+  Step_Output_TX            text          [note: 'Output/result produced by this step. gt:stepOutput.']
+  Reasoning_TX              text          [note: 'Chain-of-thought reasoning (if applicable). gt:reasoning.']
+  Step_Correctness_CD       int           [ref: > CorrectnessScheme.Concept_ID, note: 'FK concept → CorrectnessScheme. CORRECT(1)|PARTIALLY_CORRECT(2)|INCORRECT(3). gt:CorrectnessScheme.']
+  Latency_NO                int           [note: 'Step execution time in milliseconds. gt:latencyMs.']
+  Attributed_To_Agent_ID    guid          [ref: > Agent.Agent_ID, note: 'FK → Agent. prov:wasAttributedTo. Which agent performed this step.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟡 Layer 3 — Plan Step Record
+    OWL: gt:PlanStepRecord a owl:Class, prov:Entity
+    Ordered step in agentic trace execution
+    Subtypes (via Step_Type_CD + subtype tables):
+      ToolInvocationRecord, DecisionRecord, DelegationRecord
+    prov:wasAttributedTo → Agent
+  '''
+
+  indexes {
+    Trace_ID [name: 'IX_PlanStep_Trace']
+    (Trace_ID, Step_Order_NO) [unique, name: 'UX_PlanStep_TraceOrder']
+    Step_Type_CD [name: 'IX_PlanStep_Type']
+    Attributed_To_Agent_ID [name: 'IX_PlanStep_Agent']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOL INVOCATION RECORD — Tool/Function Call by Agent
+// gt:ToolInvocationRecord rdfs:subClassOf gt:PlanStepRecord
+// ═══════════════════════════════════════════════════════════════
+
+Table ToolInvocationRecord [headercolor: #fffacd] {
+  Step_ID                   guid          [pk, not null, ref: > PlanStepRecord.Step_ID, note: 'PK/FK → PlanStepRecord (IS-A).']
+  Tool_Name_NM              varchar(255)  [not null, note: 'Tool/function name invoked. gt:toolName.']
+  Tool_Input_TX             text          [note: 'Serialized tool input parameters (JSON). gt:toolInput. rdf:JSON.']
+  Tool_Output_TX            text          [note: 'Serialized tool output/response (JSON). gt:toolOutput. rdf:JSON.']
+  Tool_Success_CD           boolean       [not null, note: 'Whether invocation succeeded. gt:toolSuccess.']
+  Tool_Latency_NO           int           [note: 'Tool execution time in milliseconds. gt:toolLatencyMs.']
+  Tool_Selection_Correctness_CD int       [ref: > CorrectnessScheme.Concept_ID, note: 'Was this the right tool? FK concept → CorrectnessScheme. gt:CorrectnessScheme.']
+  Input_Correctness_CD      int           [ref: > CorrectnessScheme.Concept_ID, note: 'Were inputs correct? FK concept → CorrectnessScheme. gt:CorrectnessScheme.']
+  Output_Correctness_CD     int           [ref: > CorrectnessScheme.Concept_ID, note: 'Was output correctly interpreted? FK concept → CorrectnessScheme. gt:CorrectnessScheme.']
+  Error_Message_TX          text          [note: 'Error message if tool invocation failed. gt:errorMessage.']
+
+  Note: '''
+    🟡 Layer 3 — Tool Invocation GT
+    OWL: gt:ToolInvocationRecord rdfs:subClassOf gt:PlanStepRecord
+    3D correctness evaluation:
+      toolSelection × input × output
+    SHACL: ToolInvocationShape — toolName, toolSuccess required
+    prov:used → SourceDocument or external resource
+  '''
+
+  indexes {
+    Tool_Name_NM [name: 'IX_ToolInvocation_ToolName']
+    Tool_Success_CD [name: 'IX_ToolInvocation_Success']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DECISION RECORD — Agent Decision Point
+// gt:DecisionRecord rdfs:subClassOf gt:PlanStepRecord
+// ═══════════════════════════════════════════════════════════════
+
+Table DecisionRecord [headercolor: #fffacd] {
+  Step_ID                   guid          [pk, not null, ref: > PlanStepRecord.Step_ID, note: 'PK/FK → PlanStepRecord (IS-A).']
+  Decision_Point_DS         varchar(500)  [not null, note: 'What decision was being made. gt:decisionPoint.']
+  Selected_Option_TX        text          [not null, note: 'The option agent chose. gt:selectedOption.']
+  Correct_Option_TX         text          [note: 'The correct option / ground truth. gt:correctOption.']
+  Rationale_TX              text          [note: 'Agent stated reasoning for the choice. gt:decisionRationale.']
+  Human_Override_CD         boolean       [default: false, note: 'Whether human overrode agent decision. gt:humanOverride.']
+  Alternatives_TX           text          [note: 'JSON array of alternative options considered. rdf:JSON.']
+
+  Note: '''
+    🟡 Layer 3 — Decision Record GT
+    OWL: gt:DecisionRecord rdfs:subClassOf gt:PlanStepRecord
+    Captures agent choice vs. ground truth correct choice
+    Enables decision quality analysis
+    Human override tracking for HITL patterns
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DELEGATION RECORD — Agent-to-Agent Delegation
+// gt:DelegationRecord rdfs:subClassOf gt:PlanStepRecord
+// ═══════════════════════════════════════════════════════════════
+
+Table DelegationRecord [headercolor: #fffacd] {
+  Step_ID                   guid          [pk, not null, ref: > PlanStepRecord.Step_ID, note: 'PK/FK → PlanStepRecord (IS-A).']
+  Delegated_To_Agent_ID     guid          [not null, ref: > Agent.Agent_ID, note: 'FK → Agent receiving delegation. gt:delegatedTo. prov:qualifiedDelegation.']
+  Delegation_Reason_DS      varchar(500)  [note: 'Why delegation occurred. gt:delegationReason.']
+  Delegation_Outcome_CD     int           [ref: > DelegationOutcomeScheme.Concept_ID, note: 'FK concept → DelegationOutcomeScheme. SUCCESS(1)|FAILURE(2)|TIMEOUT(3)|ESCALATED(4). gt:DelegationOutcomeScheme.']
+  Delegation_Latency_NO     int           [note: 'Delegation round-trip time in milliseconds.']
+
+  Note: '''
+    🟡 Layer 3 — Delegation Record GT
+    OWL: gt:DelegationRecord rdfs:subClassOf gt:PlanStepRecord
+    Maps to prov:qualifiedDelegation
+    Agent chain: Orchestrator → LLMAgent → Tool
+  '''
+
+  indexes {
+    Delegated_To_Agent_ID [name: 'IX_Delegation_ToAgent']
+    Delegation_Outcome_CD [name: 'IX_Delegation_Outcome']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AGENT ENTITIES (PROV-O Layer)
+// prov:Agent — abstract base + subtypes
+// ═══════════════════════════════════════════════════════════════
+
+Table Agent [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, note: 'PK — UUID v4 agent identifier.']
+  Agent_Type_CD             varchar(50)   [not null, note: 'Discriminator: HumanAnnotator|AIModel|Orchestrator|QualityReviewer. owl:disjointWith.']
+  Agent_Name_NM             varchar(255)  [not null, note: 'Display name. rdfs:label.']
+  Acts_On_Behalf_Of_ID      guid          [ref: > Agent.Agent_ID, note: 'Self-FK → supervising agent. prov:actedOnBehalfOf. Delegation chain.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🟣 Layer 3 — Agent (abstract base)
+    OWL: prov:Agent — abstract base for all participants
+    Subtypes (via Agent_Type_CD):
+      HumanAnnotator, AIModel, Orchestrator, QualityReviewer
+    prov:actedOnBehalfOf → Agent (self-FK delegation chain)
+    CDM alignment: Party equivalent for GT domain
+  '''
+
+  indexes {
+    Agent_Type_CD [name: 'IX_Agent_Type']
+    Agent_Name_NM [name: 'IX_Agent_Name']
+    Acts_On_Behalf_Of_ID [name: 'IX_Agent_ActsOnBehalf']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HUMAN ANNOTATOR — Human Agent Subtype
+// gt:HumanAnnotator rdfs:subClassOf prov:Agent
+// ═══════════════════════════════════════════════════════════════
+
+Table HumanAnnotator [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, ref: > Agent.Agent_ID, note: 'PK/FK → Agent (IS-A).']
+  Email_TX                  varchar(255)  [note: 'Annotator email address. schema:email.']
+  Organization_NM           varchar(255)  [note: 'Employing organization. prov:actedOnBehalfOf → Organization.']
+  Expertise_Level_CD        varchar(20)   [note: 'Expertise: Junior|Senior|Expert|Lead. Competency level for IAA weighting.']
+  Certification_TX          varchar(500)  [note: 'Professional certifications relevant to annotation domain.']
+
+  Note: '''
+    🟣 Layer 3 — Human Annotator
+    OWL: gt:HumanAnnotator rdfs:subClassOf prov:Agent
+    prov:actedOnBehalfOf → Organization
+    Expertise level used for weighted IAA calculations
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// AI MODEL — AI/ML Model Agent Subtype
+// gt:AIModel rdfs:subClassOf prov:Agent
+// ═══════════════════════════════════════════════════════════════
+
+Table AIModel [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, ref: > Agent.Agent_ID, note: 'PK/FK → Agent (IS-A).']
+  Model_Name_NM             varchar(255)  [not null, note: 'Model name e.g. gpt-4o-2025-06, Claude-3.5-Sonnet. gt:modelName.']
+  Model_Version_TX          varchar(50)   [note: 'Version or checkpoint identifier. gt:modelVersion.']
+  Model_Checkpoint_TX       varchar(2000) [note: 'URI to model weights/checkpoint. gt:modelCheckpoint. xsd:anyURI.']
+  Model_Family_CD           varchar(50)   [note: 'Model subtype: ExtractionModel|LLMAgent|VisionModel. Discriminator for AI subtypes.']
+  Provider_NM               varchar(100)  [note: 'Model provider: OpenAI|Anthropic|Google|Azure|HuggingFace. schema:provider.']
+  Context_Window_NO         int           [note: 'Maximum context window in tokens.']
+  Temperature_PC            decimal(3,2)  [note: 'Inference temperature setting [0.00, 2.00].']
+
+  Note: '''
+    🟣 Layer 3 — AI Model Agent
+    OWL: gt:AIModel rdfs:subClassOf prov:Agent
+    Subtypes (via Model_Family_CD): ExtractionModel, LLMAgent, VisionModel
+    prov:actedOnBehalfOf → Orchestrator
+    Captures model provenance for reproducibility
+  '''
+
+  indexes {
+    Model_Name_NM [name: 'IX_AIModel_Name']
+    Model_Family_CD [name: 'IX_AIModel_Family']
+    (Model_Name_NM, Model_Version_TX) [unique, name: 'UX_AIModel_NameVersion']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ORCHESTRATOR — Coordination Agent Subtype
+// gt:Orchestrator rdfs:subClassOf prov:Agent
+// ═══════════════════════════════════════════════════════════════
+
+Table Orchestrator [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, ref: > Agent.Agent_ID, note: 'PK/FK → Agent (IS-A).']
+  Framework_NM              varchar(100)  [note: 'Orchestration framework: LangGraph|AutoGen|CrewAI|SemanticKernel.']
+  Max_Iterations_NO         int           [note: 'Maximum iteration limit for execution loops.']
+  Strategy_CD               varchar(50)   [note: 'Execution strategy: Sequential|Parallel|Adaptive|ReAct.']
+
+  Note: '''
+    🟣 Layer 3 — Orchestrator Agent
+    OWL: gt:Orchestrator rdfs:subClassOf prov:Agent
+    Coordinates sub-agents via prov:qualifiedDelegation
+    Delegation chain: Orchestrator → LLMAgent → Tool
+    prov:actedOnBehalfOf → HumanAnnotator (team lead)
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// QUALITY REVIEWER — Review Agent Subtype
+// gt:QualityReviewer rdfs:subClassOf prov:Agent
+// ═══════════════════════════════════════════════════════════════
+
+Table QualityReviewer [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, ref: > Agent.Agent_ID, note: 'PK/FK → Agent (IS-A).']
+  Review_Domain_CD          varchar(50)   [note: 'Review specialization: AnnotationQuality|DataDrift|SchemaValidation.']
+  Is_Automated_CD           boolean       [not null, default: false, note: 'Whether reviewer is automated (SHACL/rule engine) or human.']
+
+  Note: '''
+    🟣 Layer 3 — Quality Reviewer Agent
+    OWL: gt:QualityReviewer rdfs:subClassOf prov:Agent
+    May be human or automated (polymorphic via Is_Automated_CD)
+    Reviews GT data quality, validates against SHACL shapes
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACTIVITY ENTITIES (PROV-O Layer)
+// prov:Activity — abstract base + subtypes
+// ═══════════════════════════════════════════════════════════════
+
+Table Activity [headercolor: #ffe0cc] {
+  Activity_ID               guid          [pk, not null, note: 'PK — UUID v4 activity identifier.']
+  Activity_Type_CD          varchar(50)   [not null, note: 'Discriminator: Labeling|Extraction|Validation|Agentic. prov:Activity subtype.']
+  Activity_Subtype_CD       varchar(50)   [note: 'Detailed subtype. e.g. HumanLabeling, OCRExtraction, SHACLValidation, PlanningActivity.']
+  Started_At_NO             datetime      [note: 'Activity start time. prov:startedAtTime. ISO 8601.']
+  Ended_At_NO               datetime      [note: 'Activity end time. prov:endedAtTime. ISO 8601.']
+  Duration_NO               int           [note: 'Duration in milliseconds. Derived: Ended_At - Started_At.']
+  Associated_Agent_ID       guid          [ref: > Agent.Agent_ID, note: 'FK → Agent. prov:wasAssociatedWith. Primary agent performing activity.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟠 Layer 4 — Activity (abstract base)
+    OWL: prov:Activity — abstract base for all processing activities
+    Subtypes (via Activity_Type_CD):
+      LabelingActivity, ExtractionActivity, ValidationActivity, AgenticActivity
+    Further specialized via Activity_Subtype_CD:
+      HumanLabeling, ModelAssisted, Consolidation, Correction,
+      OCRExtraction, LLMExtraction, RuleBasedExtraction,
+      SHACLValidation, InterAnnotatorAgreement, DriftDetection,
+      PlanningActivity, ToolUseActivity, ReasoningActivity
+    prov:startedAtTime / prov:endedAtTime
+    prov:wasAssociatedWith → Agent
+    prov:used → SourceDocument (via ActivityUsedDocument junction)
+    prov:generated → GroundTruthRecord (via GroundTruthRecord.Generated_By_Activity_ID)
+  '''
+
+  indexes {
+    Activity_Type_CD [name: 'IX_Activity_Type']
+    Activity_Subtype_CD [name: 'IX_Activity_Subtype']
+    Associated_Agent_ID [name: 'IX_Activity_Agent']
+    Started_At_NO [name: 'IX_Activity_StartedAt']
+    (Started_At_NO, Ended_At_NO) [name: 'IX_Activity_Duration']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACTIVITY ↔ DOCUMENT JUNCTION (prov:used)
+// Activity uses SourceDocument(s)
+// ═══════════════════════════════════════════════════════════════
+
+Table ActivityUsedDocument [headercolor: #f0f0f0] {
+  ActivityDocument_ID       guid          [pk, not null, note: 'PK — Junction identifier.']
+  Activity_ID               guid          [not null, ref: > Activity.Activity_ID, note: 'FK → Activity. prov:used.']
+  Document_ID               guid          [not null, ref: > SourceDocument.Document_ID, note: 'FK → SourceDocument. prov:used (N:M).']
+  Usage_Role_CD             varchar(50)   [note: 'Role of document in activity: PrimaryInput|ReferenceDoc|Template.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Junction — Activity ↔ SourceDocument (prov:used, N:M)
+    An activity may use multiple source documents
+    A source document may be used by multiple activities
+  '''
+
+  indexes {
+    (Activity_ID, Document_ID) [unique, name: 'UX_ActivityUsedDoc']
+    Activity_ID [name: 'IX_ActivityUsedDoc_Activity']
+    Document_ID [name: 'IX_ActivityUsedDoc_Document']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ACTIVITY ↔ AGENT JUNCTION (prov:wasAssociatedWith, N:M)
+// Activity involves additional Agents beyond primary
+// ═══════════════════════════════════════════════════════════════
+
+Table ActivityAgent [headercolor: #f0f0f0] {
+  ActivityAgent_ID          guid          [pk, not null, note: 'PK — Junction identifier.']
+  Activity_ID               guid          [not null, ref: > Activity.Activity_ID, note: 'FK → Activity. prov:wasAssociatedWith.']
+  Agent_ID                  guid          [not null, ref: > Agent.Agent_ID, note: 'FK → Agent. prov:wasAssociatedWith (N:M).']
+  Role_CD                   varchar(50)   [note: 'Agent role in activity: Primary|Secondary|Reviewer|Supervisor.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Junction — Activity ↔ Agent (prov:wasAssociatedWith, N:M)
+    An activity may involve multiple agents (e.g., multi-annotator IAA)
+  '''
+
+  indexes {
+    (Activity_ID, Agent_ID) [unique, name: 'UX_ActivityAgent']
+    Activity_ID [name: 'IX_ActivityAgent_Activity']
+    Agent_ID [name: 'IX_ActivityAgent_Agent']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SUPPORTING ENTITIES — Guidelines, Gold Standards, Quality
+// ═══════════════════════════════════════════════════════════════
+
+// ───────────────────────────────────────────────────────────────
+// ANNOTATION GUIDELINE — Labeling Protocol
+// gt:AnnotationGuideline | owl:Class, prov:Entity
+// ───────────────────────────────────────────────────────────────
+
+Table AnnotationGuideline [headercolor: #e1ffe1] {
+  Guideline_ID              guid          [pk, not null, note: 'PK — UUID v4 guideline identifier.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:hasAnnotationGuideline (1:N) via Guideline.Dataset_ID FK']
+  Title_NM                  varchar(255)  [not null, note: 'Guideline title. dcterms:title.']
+  Description_DS            varchar(500)  [note: 'Guideline summary. dcterms:description.']
+  Content_TX                text          [note: 'Full guideline content (Markdown/HTML). gt:guidelineContent.']
+  Document_URI_TX           varchar(2000) [note: 'URI to external guideline document. xsd:anyURI.']
+  Version_TX                varchar(30)   [not null, note: 'Guideline version. schema:version. Semantic versioning.']
+  Effective_Date_NO         datetime      [note: 'When guideline became effective. dcterms:valid.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 3 — Annotation Guideline
+    OWL: gt:AnnotationGuideline a owl:Class, prov:Entity
+    Defines field definitions, labeling conventions, edge cases
+    Referenced by LabelingActivity for consistency
+    Versioned to support guideline evolution
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_Guideline_Dataset']
+    (Dataset_ID, Version_TX) [unique, name: 'UX_Guideline_DatasetVersion']
+    Effective_Date_NO [name: 'IX_Guideline_EffectiveDate']
+  }
+}
+
+// ───────────────────────────────────────────────────────────────
+// GOLD STANDARD — Reference Correct Answer
+// gt:GoldStandard | owl:Class, prov:Entity
+// ───────────────────────────────────────────────────────────────
+
+Table GoldStandard [headercolor: #e1ffe1] {
+  GoldStandard_ID           guid          [pk, not null, note: 'PK — UUID v4 gold standard identifier.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:hasGoldStandard (1:N) via GoldStandard.Dataset_ID FK']
+  Title_NM                  varchar(255)  [not null, note: 'Gold standard title. dcterms:title.']
+  Description_DS            varchar(500)  [note: 'Gold standard description. dcterms:description.']
+  Expected_Output_TX        text          [not null, note: 'Serialized expected correct output. gt:expectedOutput. rdf:JSON or text.']
+  Source_Document_ID        guid          [ref: > SourceDocument.Document_ID, note: 'FK → SourceDocument (if applicable). The document this gold standard refers to.']
+  Evaluation_Criteria_TX    text          [note: 'How to compare actual vs expected. gt:evaluationCriteria. rdf:JSON.']
+  Curated_By_Agent_ID       guid          [ref: > Agent.Agent_ID, note: 'FK → Agent (curator). prov:wasAttributedTo. Who curated this gold standard.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟢 Layer 3 — Gold Standard Reference
+    OWL: gt:GoldStandard a owl:Class, prov:Entity
+    Curated correct answers for evaluation
+    Used by:
+    - DocumentAnnotation: gt:validatedAgainst → GoldStandard
+    - AgenticTraceRecord: gt:hasExpectedOutcome → GoldStandard
+    Enables precision/recall/F1 evaluation
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_GoldStandard_Dataset']
+    Source_Document_ID [name: 'IX_GoldStandard_SourceDoc']
+    Curated_By_Agent_ID [name: 'IX_GoldStandard_Curator']
+  }
+}
+
+// ───────────────────────────────────────────────────────────────
+// QUALITY METRICS — Aggregate Dataset Quality
+// gt:QualityMetrics | owl:Class
+// ───────────────────────────────────────────────────────────────
+
+Table QualityMetrics [headercolor: #f0f0f0] {
+  Metrics_ID                guid          [pk, not null, note: 'PK — UUID v4 metrics snapshot identifier.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:hasQualityMetrics. owl:FunctionalProperty per version.']
+  Snapshot_Date_NO          datetime      [not null, note: 'When metrics were computed. dcterms:date.']
+  Total_Annotations_NO      int           [not null, note: 'Total annotation count. gt:totalAnnotations.']
+  Accepted_Annotations_NO   int           [note: 'Accepted annotation count. gt:acceptedAnnotations.']
+  Rejected_Annotations_NO   int           [note: 'Rejected annotation count. gt:rejectedAnnotations.']
+  Disputed_Annotations_NO   int           [note: 'Disputed annotation count. gt:disputedAnnotations.']
+  Pending_Annotations_NO    int           [note: 'Pending review annotation count. gt:pendingAnnotations.']
+  Avg_Confidence_PC         decimal(5,4)  [note: 'Mean confidence [0.0000, 1.0000]. gt:avgConfidence.']
+  IAA_Score_PC              decimal(5,4)  [note: 'Inter-annotator agreement / Cohen or Fleiss Kappa [0.0000, 1.0000]. gt:interAnnotatorAgreementScore.']
+  Field_Completeness_PC     decimal(5,4)  [note: 'Pct of expected fields annotated [0.0000, 1.0000]. gt:fieldCompleteness.']
+  Precision_PC              decimal(5,4)  [note: 'Precision against gold standard [0.0000, 1.0000]. gt:precision.']
+  Recall_PC                 decimal(5,4)  [note: 'Recall against gold standard [0.0000, 1.0000]. gt:recall.']
+  F1_Score_PC               decimal(5,4)  [note: 'F1 score (harmonic mean of P & R) [0.0000, 1.0000]. gt:f1Score.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Layer 1 — Quality Metrics Snapshot
+    OWL: gt:QualityMetrics a owl:Class
+    Aggregate statistics per dataset version
+    Cohen/Fleiss Kappa for IAA
+    Field completeness tracks coverage gaps
+    Precision/Recall/F1 computed against GoldStandard
+    Time-series snapshots enable drift detection
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_QualityMetrics_Dataset']
+    Snapshot_Date_NO [name: 'IX_QualityMetrics_SnapshotDate']
+    (Dataset_ID, Snapshot_Date_NO) [unique, name: 'UX_QualityMetrics_DatasetSnapshot']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VERSIONING & AUDIT — Record-Level Revision History (Layer 1)
+// prov:wasRevisionOf pattern
+// ═══════════════════════════════════════════════════════════════
+
+Table RecordRevision [headercolor: #f0f0f0] {
+  Revision_ID               guid          [pk, not null, note: 'PK — UUID v4 revision identifier.']
+  Record_ID                 guid          [not null, ref: > GroundTruthRecord.Record_ID, note: 'FK → GroundTruthRecord. prov:wasRevisionOf.']
+  Revision_Number_NO        int           [not null, note: 'Sequential revision number. 1-based.']
+  Revision_Description_DS   varchar(500)  [note: 'Description of changes made.']
+  Revised_By_Agent_ID       guid          [ref: > Agent.Agent_ID, note: 'FK → Agent. Who made the revision.']
+  Revision_Date_NO          datetime      [not null, note: 'When revision was made. prov:generatedAtTime.']
+  Previous_Value_TX         text          [note: 'Serialized previous state. rdf:JSON. Enables rollback.']
+  New_Value_TX              text          [note: 'Serialized new state. rdf:JSON.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Layer 1 — System/Audit
+    Record-level revision history (prov:wasRevisionOf)
+    Captures updates to GT records for audit trail
+    Supports temporal versioning and rollback
+    Aligned with CDM ClaimRevision pattern
+  '''
+
+  indexes {
+    Record_ID [name: 'IX_RecordRevision_Record']
+    (Record_ID, Revision_Number_NO) [unique, name: 'UX_RecordRevision_RecordSeq']
+    Revision_Date_NO [name: 'IX_RecordRevision_Date']
+    Revised_By_Agent_ID [name: 'IX_RecordRevision_Agent']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATASET ↔ SOURCE DOCUMENT JUNCTION
+// Links datasets to their source documents
+// ═══════════════════════════════════════════════════════════════
+
+Table DatasetDocument [headercolor: #f0f0f0] {
+  DatasetDocument_ID        guid          [pk, not null, note: 'PK — Junction identifier.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset.']
+  Document_ID               guid          [not null, ref: > SourceDocument.Document_ID, note: 'FK → SourceDocument.']
+  Inclusion_Date_NO         datetime      [note: 'When document was added to dataset.']
+  Split_CD                  varchar(20)   [note: 'Data split: train|validation|test|holdout. ML dataset partitioning.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Junction — Dataset ↔ SourceDocument (N:M)
+    A dataset contains many documents; a document may appear in multiple datasets
+    Split assignment enables train/val/test partitioning
+    Croissant cr:RecordSet alignment
+  '''
+
+  indexes {
+    (Dataset_ID, Document_ID) [unique, name: 'UX_DatasetDoc']
+    Dataset_ID [name: 'IX_DatasetDoc_Dataset']
+    Document_ID [name: 'IX_DatasetDoc_Document']
+    Split_CD [name: 'IX_DatasetDoc_Split']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CONTROLLED VOCABULARIES — SKOS ConceptSchemes
+// gt:*Scheme | skos:ConceptScheme
+// ═══════════════════════════════════════════════════════════════
+
+// ───────────────────────────────────────────────────────────────
+// REGULATORY COMPLIANCE & DATA GOVERNANCE (v1.1 — Section 9A)
+// ───────────────────────────────────────────────────────────────
+
+Table RegulatoryComplianceRecord [headercolor: #d4a574] {
+  Compliance_ID             guid          [pk, not null, note: 'PK — UUID v4 compliance record identifier. gt:complianceId. owl:FunctionalProperty.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:appliesToDataset.']
+  Regulatory_Framework_CD   varchar(30)   [not null, note: 'Applicable regulation: NAIC|SOX|GDPR|CCPA|SOLVENCY_II|HIPAA|NIST_AI_RMF|EU_AI_ACT. gt:regulatoryFramework.']
+  Compliance_Status_CD      varchar(30)   [not null, note: 'COMPLIANT|NON_COMPLIANT|UNDER_REVIEW|REMEDIATION_REQUIRED|EXEMPT. gt:complianceStatus.']
+  Retention_Period_TX       varchar(30)   [not null, note: 'ISO 8601 duration e.g. P7Y for 7 years. gt:retentionPeriod. xsd:duration.']
+  Retention_Expiry_Date_NO  datetime      [note: 'Calculated date when data may be eligible for deletion. gt:retentionExpiryDate.']
+  Last_Audit_Date_NO        datetime      [note: 'Date of last compliance audit. gt:lastAuditDate.']
+  Audit_Attestation_URI_TX  varchar(2000) [note: 'URI to signed audit attestation document. gt:auditAttestationURI. xsd:anyURI.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟤 Layer 6 — Regulatory Compliance Record (v1.1)
+    OWL: gt:RegulatoryComplianceRecord a owl:Class, prov:Entity, bpm:AuditableEntity
+    SHACL: RegulatoryComplianceShape — complianceId, regulatoryFramework, retentionPeriod required
+    gt:appliesToDataset → GroundTruthDataset (N:1)
+    Frameworks: NAIC, SOX, GDPR, CCPA, Solvency II, HIPAA, NIST AI RMF, EU AI Act
+    URI Pattern: /compliance/{Compliance_ID}
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_Compliance_Dataset']
+    Regulatory_Framework_CD [name: 'IX_Compliance_Framework']
+    Compliance_Status_CD [name: 'IX_Compliance_Status']
+    Retention_Expiry_Date_NO [name: 'IX_Compliance_RetentionExpiry']
+    (Dataset_ID, Regulatory_Framework_CD) [unique, name: 'UX_Compliance_DatasetFramework']
+  }
+}
+
+Table PIIClassification [headercolor: #d4a574] {
+  PII_ID                    guid          [pk, not null, note: 'PK — UUID v4 PII classification identifier.']
+  Annotation_ID             guid          [not null, ref: > DocumentAnnotation.Record_ID, note: 'FK → DocumentAnnotation. gt:hasPIIClassification.']
+  PII_Category_CD           varchar(30)   [not null, note: 'PII type: NAME|SSN|DATE_OF_BIRTH|ADDRESS|PHONE|EMAIL|FINANCIAL_ACCOUNT|MEDICAL|BIOMETRIC|POLICY_NUMBER. gt:piiCategory.']
+  Sensitivity_Level_CD      varchar(30)   [not null, ref: > SensitivityLevelScheme.Concept_ID, note: 'FK concept → SensitivityLevelScheme. PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED|HIGHLY_RESTRICTED. gt:SensitivityLevelScheme.']
+  Redaction_Status_CD       varchar(20)   [not null, default: 'NOT_REQUIRED', note: 'NOT_REQUIRED|PENDING|REDACTED|TOKENIZED|ANONYMIZED|PSEUDONYMIZED. gt:redactionStatus.']
+  Access_Control_Policy_TX  varchar(2000) [note: 'URI to access control policy. gt:accessControlPolicy. xsd:anyURI.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+
+  Note: '''
+    🟤 Layer 6 — PII Classification (v1.1)
+    OWL: gt:PIIClassification a owl:Class, prov:Entity, bpm:AuditableEntity
+    Critical for GDPR/CCPA/HIPAA compliance in insurance document processing
+    gt:hasPIIClassification ← GroundTruthAnnotation (1:N)
+    Tracks PII type, sensitivity, redaction status, access control
+    URI Pattern: /pii/{PII_ID}
+  '''
+
+  indexes {
+    Annotation_ID [name: 'IX_PII_Annotation']
+    PII_Category_CD [name: 'IX_PII_Category']
+    Sensitivity_Level_CD [name: 'IX_PII_Sensitivity']
+    Redaction_Status_CD [name: 'IX_PII_RedactionStatus']
+  }
+}
+
+Table LegalHold [headercolor: #d4a574] {
+  Hold_ID                   guid          [pk, not null, note: 'PK — UUID v4 legal hold identifier. gt:holdId. owl:FunctionalProperty.']
+  Hold_Type_CD              varchar(30)   [not null, note: 'LITIGATION_HOLD|REGULATORY_EXAMINATION|INTERNAL_INVESTIGATION|PRESERVATION_ORDER. gt:holdType.']
+  Hold_Reason_DS            varchar(500)  [note: 'Business reason for the hold. gt:holdReason.']
+  Hold_Start_Date_NO        datetime      [not null, note: 'Date the hold was placed. gt:holdStartDate.']
+  Hold_End_Date_NO          datetime      [note: 'Date the hold was released; null if still active. gt:holdEndDate.']
+  Hold_Status_CD            varchar(20)   [not null, default: 'ACTIVE', note: 'ACTIVE|RELEASED|EXPIRED. gt:holdStatus.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟤 Layer 6 — Legal Hold (v1.1)
+    OWL: gt:LegalHold a owl:Class, prov:Entity, bpm:AuditableEntity
+    Prevents modification or deletion for litigation/regulatory readiness
+    gt:holdAppliesToDataset → GroundTruthDataset (N:M via LegalHoldDataset junction)
+    gt:holdAppliesToAnnotation → GroundTruthAnnotation (N:M via LegalHoldAnnotation junction)
+    URI Pattern: /legal-holds/{Hold_ID}
+  '''
+
+  indexes {
+    Hold_Type_CD [name: 'IX_LegalHold_Type']
+    Hold_Status_CD [name: 'IX_LegalHold_Status']
+    Hold_Start_Date_NO [name: 'IX_LegalHold_StartDate']
+    (Hold_Status_CD, Hold_Start_Date_NO) [name: 'IX_LegalHold_StatusDate']
+  }
+}
+
+Table LegalHoldDataset [headercolor: #f0f0f0] {
+  LegalHoldDataset_ID       guid          [pk, not null, note: 'PK — Junction identifier.']
+  Hold_ID                   guid          [not null, ref: > LegalHold.Hold_ID, note: 'FK → LegalHold. gt:holdAppliesToDataset.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Junction — LegalHold ↔ GroundTruthDataset (N:M) (v1.1)
+    A legal hold may cover multiple datasets
+    A dataset may be subject to multiple holds
+  '''
+
+  indexes {
+    (Hold_ID, Dataset_ID) [unique, name: 'UX_LegalHoldDataset']
+    Hold_ID [name: 'IX_LegalHoldDataset_Hold']
+    Dataset_ID [name: 'IX_LegalHoldDataset_Dataset']
+  }
+}
+
+Table LegalHoldAnnotation [headercolor: #f0f0f0] {
+  LegalHoldAnnotation_ID    guid          [pk, not null, note: 'PK — Junction identifier.']
+  Hold_ID                   guid          [not null, ref: > LegalHold.Hold_ID, note: 'FK → LegalHold. gt:holdAppliesToAnnotation.']
+  Record_ID                 guid          [not null, ref: > GroundTruthRecord.Record_ID, note: 'FK → GroundTruthRecord (annotation).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    ⚪ Junction — LegalHold ↔ GroundTruthRecord (N:M) (v1.1)
+    A legal hold may cover specific annotations
+    An annotation may be subject to multiple holds
+  '''
+
+  indexes {
+    (Hold_ID, Record_ID) [unique, name: 'UX_LegalHoldAnnotation']
+    Hold_ID [name: 'IX_LegalHoldAnnotation_Hold']
+    Record_ID [name: 'IX_LegalHoldAnnotation_Record']
+  }
+}
+
+Table ConsentRecord [headercolor: #d4a574] {
+  Consent_ID                guid          [pk, not null, note: 'PK — UUID v4 consent record identifier. gt:consentId. owl:FunctionalProperty.']
+  Dataset_ID                guid          [ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:consentAppliesToDataset.']
+  Consent_Type_CD           varchar(30)   [not null, note: 'EXPLICIT_CONSENT|LEGITIMATE_INTEREST|CONTRACTUAL_NECESSITY|LEGAL_OBLIGATION|REGULATORY_EXEMPTION. gt:consentType.']
+  Consent_Scope_CD          varchar(30)   [not null, note: 'TRAINING_DATA|MODEL_EVALUATION|RESEARCH|OPERATIONAL_USE. gt:consentScope.']
+  Consent_Granted_Date_NO   datetime      [not null, note: 'Date consent was granted. gt:consentGrantedDate.']
+  Consent_Expiry_Date_NO    datetime      [note: 'Date consent expires. gt:consentExpiryDate.']
+  Consent_Status_CD         varchar(20)   [not null, default: 'GRANTED', note: 'GRANTED|REVOKED|EXPIRED|NOT_REQUIRED. gt:consentStatus.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟤 Layer 6 — Consent Record (v1.1)
+    OWL: gt:ConsentRecord a owl:Class, prov:Entity, bpm:AuditableEntity
+    Required for GDPR Art 6/7, CCPA, and responsible AI data governance
+    Tracks consent type, scope, grant/expiry, and current status
+    URI Pattern: /consent/{Consent_ID}
+  '''
+
+  indexes {
+    Consent_Type_CD [name: 'IX_Consent_Type']
+    Consent_Status_CD [name: 'IX_Consent_Status']
+    Consent_Expiry_Date_NO [name: 'IX_Consent_ExpiryDate']
+    (Consent_Type_CD, Consent_Status_CD) [name: 'IX_Consent_TypeStatus']
+  }
+}
+
+// ───────────────────────────────────────────────────────────────
+// RESPONSIBLE AI & MODEL GOVERNANCE (v1.1 — Section 9B)
+// ───────────────────────────────────────────────────────────────
+
+Table ResponsibleAIMetadata [headercolor: #e8785e] {
+  RAI_ID                    guid          [pk, not null, note: 'PK — UUID v4 RAI metadata identifier. gt:raiId. owl:FunctionalProperty.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → GroundTruthDataset. gt:hasRAIMetadata.']
+  AI_Risk_Classification_CD varchar(20)   [not null, note: 'EU AI Act risk: UNACCEPTABLE|HIGH_RISK|LIMITED_RISK|MINIMAL_RISK. gt:aiRiskClassification.']
+  Intended_Use_DS           text          [not null, note: 'Description of intended use. gt:intendedUse.']
+  Known_Limitations_DS      text          [note: 'Documented limitations, failure modes, out-of-scope uses. gt:knownLimitations.']
+  Bias_Assessment_TX        text          [note: 'JSON: bias analysis results, demographic parity, equalized odds. gt:biasAssessment. rdf:JSON.']
+  Fairness_Metrics_TX       text          [note: 'JSON: demographic parity, equal opportunity, calibration. gt:fairnessMetrics. rdf:JSON.']
+  Ethical_Review_Status_CD  varchar(30)   [not null, default: 'NOT_REQUIRED', note: 'NOT_REQUIRED|PENDING|IN_REVIEW|APPROVED|CONDITIONALLY_APPROVED|REJECTED. gt:ethicalReviewStatus.']
+  Ethical_Review_Board_NM   varchar(255)  [note: 'AI ethics review board name/ID. gt:ethicalReviewBoard.']
+  Data_Representativeness_DS text         [note: 'Population representativeness assessment (geographic, demographic, temporal). gt:dataRepresentativeness.']
+  Human_Oversight_Requirement_CD varchar(30) [not null, note: 'NONE|MONITORING|APPROVAL_REQUIRED|HUMAN_IN_THE_LOOP|HUMAN_ON_THE_LOOP. gt:humanOversightRequirement.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔶 Layer 6 — Responsible AI Metadata (v1.1)
+    OWL: gt:ResponsibleAIMetadata a owl:Class, prov:Entity, bpm:AuditableEntity
+    SHACL: ResponsibleAIShape — aiRiskClassification, intendedUse, humanOversightRequirement required
+    Aligned with NIST AI RMF (Govern, Map, Measure, Manage),
+    EU AI Act risk classification, MLCommons Croissant RAI extension
+    gt:hasRAIMetadata ← GroundTruthDataset (1:N)
+    URI Pattern: /rai/{RAI_ID}
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_RAI_Dataset']
+    AI_Risk_Classification_CD [name: 'IX_RAI_RiskClassification']
+    Ethical_Review_Status_CD [name: 'IX_RAI_EthicalReviewStatus']
+    Human_Oversight_Requirement_CD [name: 'IX_RAI_HumanOversight']
+  }
+}
+
+Table ModelCard [headercolor: #e8785e] {
+  Model_Card_ID             guid          [pk, not null, note: 'PK — UUID v4 model card identifier. gt:modelCardId. owl:FunctionalProperty.']
+  Model_Name_NM             varchar(255)  [not null, note: 'Model name e.g. CALPS FNOL Entity Extractor v3. gt:modelName.']
+  Model_Type_CD             varchar(30)   [not null, note: 'LLM|VISION_MODEL|NER_MODEL|CLASSIFICATION_MODEL|EXTRACTION_MODEL|MULTI_MODAL. gt:modelType.']
+  Training_Dataset_ID       guid          [ref: > GroundTruthDataset.Dataset_ID, note: 'FK → training dataset. gt:trainingDataProvenance.']
+  Evaluation_Dataset_ID     guid          [ref: > GroundTruthDataset.Dataset_ID, note: 'FK → evaluation dataset. gt:evaluationDataset.']
+  Performance_Summary_TX    text          [note: 'JSON: accuracy, precision, recall, F1, latency by entity type. gt:performanceSummary. rdf:JSON.']
+  RAI_ID                    guid          [ref: > ResponsibleAIMetadata.RAI_ID, note: 'FK → ResponsibleAIMetadata. gt:modelCardRAI.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔶 Layer 6 — Model Card (v1.1)
+    OWL: gt:ModelCard a owl:Class, prov:Entity, bpm:AuditableEntity
+    SHACL: ModelCardShape — modelName, trainingDataProvenance, modelCardRAI required
+    Google Model Cards framework for model transparency
+    gt:trainingDataProvenance → GroundTruthDataset (N:1)
+    gt:evaluationDataset → GroundTruthDataset (N:1)
+    gt:modelCardRAI → ResponsibleAIMetadata (N:1)
+    URI Pattern: /model-cards/{Model_Card_ID}
+  '''
+
+  indexes {
+    Model_Name_NM [name: 'IX_ModelCard_Name']
+    Model_Type_CD [name: 'IX_ModelCard_Type']
+    Training_Dataset_ID [name: 'IX_ModelCard_TrainingDataset']
+    Evaluation_Dataset_ID [name: 'IX_ModelCard_EvalDataset']
+    RAI_ID [name: 'IX_ModelCard_RAI']
+  }
+}
+
+// ───────────────────────────────────────────────────────────────
+// AGENTIC TRACE EVALUATION (v1.1 — Section 9C)
+// ───────────────────────────────────────────────────────────────
+
+Table AgenticTraceEvaluation [headercolor: #fffacd] {
+  Evaluation_ID             guid          [pk, not null, note: 'PK — UUID v4 trace evaluation identifier. gt:traceEvaluationId. owl:FunctionalProperty.']
+  Trace_ID                  guid          [not null, ref: > AgenticTraceRecord.Record_ID, note: 'FK → AgenticTraceRecord. gt:evaluatesWorkflow. The trace being evaluated.']
+  Evaluated_By_Agent_ID     guid          [ref: > Agent.Agent_ID, note: 'FK → Agent (evaluator). prov:wasAssociatedWith.']
+  Overall_Correctness_CD    varchar(20)   [not null, note: 'CORRECT|PARTIALLY_CORRECT|INCORRECT. gt:overallCorrectness.']
+  Plan_Quality_Score_PC     decimal(5,4)  [note: 'Planning quality [0.0000, 1.0000]. gt:planQualityScore.']
+  Tool_Selection_Accuracy_PC decimal(5,4) [note: 'Correct tool fraction [0.0000, 1.0000]. gt:toolSelectionAccuracy.']
+  Decision_Accuracy_PC      decimal(5,4)  [note: 'Correct decision fraction [0.0000, 1.0000]. gt:decisionAccuracy.']
+  Unnecessary_Step_Count_NO int           [note: 'Steps not needed for task completion. gt:unnecessaryStepCount.']
+  Missing_Step_Count_NO     int           [note: 'Expected steps agent failed to execute. gt:missingStepCount.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🟡 Layer 3 — Agentic Trace Evaluation (v1.1)
+    OWL: gt:AgenticTraceEvaluation a owl:Class, prov:Activity, bpm:AuditableEntity
+    Evaluates complete agentic workflow traces against GT expectations
+    Assesses: plan quality, tool selection, decision accuracy
+    Enables RLHF and continuous improvement
+    gt:evaluatesWorkflow → AgenticTraceRecord (N:1)
+    URI Pattern: /trace-evaluations/{Evaluation_ID}
+  '''
+
+  indexes {
+    Trace_ID [name: 'IX_TraceEval_Trace']
+    Evaluated_By_Agent_ID [name: 'IX_TraceEval_Agent']
+    Overall_Correctness_CD [name: 'IX_TraceEval_Correctness']
+    (Trace_ID, Evaluated_By_Agent_ID) [unique, name: 'UX_TraceEval_TraceAgent']
+  }
+}
+
+// ───────────────────────────────────────────────────────────────
+// DRIFT DETECTION & ACTIVE LEARNING (v1.1 — Section 9D)
+// ───────────────────────────────────────────────────────────────
+
+Table DriftDetectionEvent [headercolor: #b0c4de] {
+  Drift_Event_ID            guid          [pk, not null, note: 'PK — UUID v4 drift event identifier. gt:driftEventId. owl:FunctionalProperty.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → affected dataset. gt:driftAffectsDataset.']
+  Drift_Type_CD             varchar(30)   [not null, ref: > DriftTypeScheme.Concept_ID, note: 'FK concept → DriftTypeScheme. SCHEMA_DRIFT|DISTRIBUTION_DRIFT|CONCEPT_DRIFT|QUALITY_DRIFT|AGENT_DRIFT. gt:DriftTypeScheme.']
+  Drift_Severity_CD         varchar(10)   [not null, note: 'LOW|MEDIUM|HIGH|CRITICAL. gt:driftSeverity.']
+  Drift_Metric_TX           text          [note: 'JSON: KL divergence, PSI, chi-squared details. gt:driftMetric. rdf:JSON.']
+  Baseline_Reference_TX     varchar(500)  [note: 'Reference baseline being compared against. gt:baselineReference.']
+  Corrective_Action_CD      varchar(30)   [note: 'RELABEL|RETRAIN|SCHEMA_UPDATE|ALERT_ONLY|ESCALATE_TO_HUMAN. gt:correctiveAction.']
+  Detected_At_NO            datetime      [not null, note: 'When drift was detected. prov:startedAtTime. ISO 8601.']
+  Resolved_At_NO            datetime      [note: 'When drift was resolved. prov:endedAtTime. ISO 8601.']
+  Detected_By_Agent_ID      guid          [ref: > Agent.Agent_ID, note: 'FK → Agent (detector). prov:wasAssociatedWith.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔷 Layer 4 — Drift Detection Event (v1.1)
+    OWL: gt:DriftDetectionEvent a owl:Class, prov:Activity, bpm:AuditableEntity
+    Types: schema, distribution, concept, quality, agent drift
+    Triggers corrective actions: re-labeling, re-training, schema update
+    gt:driftAffectsDataset → GroundTruthDataset (N:1)
+    URI Pattern: /drift-events/{Drift_Event_ID}
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_DriftEvent_Dataset']
+    Drift_Type_CD [name: 'IX_DriftEvent_Type']
+    Drift_Severity_CD [name: 'IX_DriftEvent_Severity']
+    Detected_At_NO [name: 'IX_DriftEvent_DetectedAt']
+    Detected_By_Agent_ID [name: 'IX_DriftEvent_Agent']
+    (Dataset_ID, Drift_Type_CD) [name: 'IX_DriftEvent_DatasetType']
+  }
+}
+
+Table ActiveLearningConfig [headercolor: #b0c4de] {
+  Active_Learning_ID        guid          [pk, not null, note: 'PK — UUID v4 active learning config identifier. gt:activeLearningId. owl:FunctionalProperty.']
+  Dataset_ID                guid          [not null, ref: > GroundTruthDataset.Dataset_ID, note: 'FK → dataset. gt:hasActiveLearningConfig.']
+  Uncertainty_Threshold_PC  decimal(5,4)  [not null, note: 'Confidence below this triggers human labeling [0.0000, 1.0000]. gt:uncertaintySamplingThreshold.']
+  Diversity_Strategy_CD     varchar(20)   [not null, default: 'RANDOM', note: 'RANDOM|CLUSTER_BASED|CORESET|BADGE|NONE. gt:diversitySamplingStrategy.']
+  Human_Review_Batch_Size_NO int          [not null, default: 50, note: 'Samples per human review batch. gt:humanReviewBatchSize.']
+  Auto_Label_Threshold_PC   decimal(5,4)  [note: 'Confidence above this allows auto-labeling [0.0000, 1.0000]. gt:autoLabelConfidenceThreshold.']
+  Retraining_Trigger_CD     varchar(30)   [not null, note: 'SAMPLE_COUNT|DRIFT_DETECTED|SCHEDULED|PERFORMANCE_DEGRADATION. gt:retrainingTriggerPolicy.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+  Status_Code_CD            int           [default: 1, note: 'Status reason code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp. dcterms:created.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp override.']
+
+  Note: '''
+    🔷 Layer 4 — Active Learning Configuration (v1.1)
+    OWL: gt:ActiveLearningConfig a owl:Class, prov:Entity, bpm:AuditableEntity
+    Prioritizes samples for labeling via uncertainty + diversity sampling
+    gt:hasActiveLearningConfig ← GroundTruthDataset (1:N)
+    Defines auto-label thresholds and retraining trigger policies
+    URI Pattern: /active-learning/{Active_Learning_ID}
+  '''
+
+  indexes {
+    Dataset_ID [name: 'IX_ActiveLearning_Dataset']
+    Diversity_Strategy_CD [name: 'IX_ActiveLearning_DiversityStrategy']
+    Retraining_Trigger_CD [name: 'IX_ActiveLearning_RetrainingTrigger']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CONTROLLED VOCABULARIES — SKOS ConceptSchemes (original)
+// ═══════════════════════════════════════════════════════════════
+
+Table ValidationStatusScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'PENDING|ACCEPTED|REJECTED|DISPUTED. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order. skos:Collection member ordering.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Validation Status
+    Controls: DocumentAnnotation.Validation_Status_CD
+    Concepts: Pending → Accepted | Rejected | Disputed
+    skos:ConceptScheme URI: gt:ValidationStatusScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_ValidationStatus_Notation']
+    Sort_Order_NO [name: 'IX_ValidationStatus_SortOrder']
+  }
+}
+
+Table CorrectnessScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'CORRECT|PARTIALLY_CORRECT|INCORRECT|UNNECESSARY|MISSING. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Correctness Evaluation
+    Controls: AgenticTraceRecord.Outcome_Correctness_CD,
+              PlanStepRecord.Step_Correctness_CD,
+              ToolInvocation 3D correctness (selection, input, output)
+    skos:ConceptScheme URI: gt:CorrectnessScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_Correctness_Notation']
+  }
+}
+
+Table StepTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'REASONING|TOOL_USE|DELEGATION|DECISION|OBSERVATION. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Step Type
+    Controls: PlanStepRecord.Step_Type_CD
+    Discriminates plan step subtypes
+    skos:ConceptScheme URI: gt:StepTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_StepType_Notation']
+  }
+}
+
+Table DelegationOutcomeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'SUCCESS|FAILURE|TIMEOUT|ESCALATED. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Delegation Outcome
+    Controls: DelegationRecord.Delegation_Outcome_CD
+    skos:ConceptScheme URI: gt:DelegationOutcomeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_DelegationOutcome_Notation']
+  }
+}
+
+Table DocumentTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'FNOL|ESTIMATE|PHOTO|POLICY_DOC|CORRESPONDENCE|INVOICE. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Document Type
+    Controls: SourceDocument.Document_Type_CD
+    Aligned with ins-claims:ClaimDocument types
+    skos:ConceptScheme URI: gt:DocumentTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_DocumentType_Notation']
+  }
+}
+
+Table LayoutTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'TABLE|HEADER|PARAGRAPH|FIGURE|SIGNATURE|CHECKBOX|LOGO|FOOTER. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Layout Region Type
+    Controls: LayoutAnnotation.Layout_Type_CD
+    Visual document structure analysis regions
+    skos:ConceptScheme URI: gt:LayoutTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_LayoutType_Notation']
+  }
+}
+
+Table RelevanceGradeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'PERFECT|HIGHLY_RELEVANT|RELEVANT|MARGINALLY_RELEVANT|NOT_RELEVANT. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — RAG Relevance Grade
+    Controls: RetrievalRelevanceAnnotation.Relevance_Grade_CD
+    Graded relevance judgments for retrieval evaluation
+    Enables: nDCG, precision@k, MRR scoring
+    skos:ConceptScheme URI: gt:RelevanceGradeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_RelevanceGrade_Notation']
+    Sort_Order_NO [name: 'IX_RelevanceGrade_SortOrder']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ADDITIONAL SKOS ConceptSchemes (v1.1 — Section 9F)
+// ═══════════════════════════════════════════════════════════════
+
+Table CampaignStatusScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'PLANNED|IN_PROGRESS|REVIEW|COMPLETED|ARCHIVED. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Campaign Status (v1.1)
+    Controls: AnnotationCampaign.campaignStatus
+    Lifecycle: Planned → In Progress → Review → Completed → Archived
+    skos:ConceptScheme URI: gt:CampaignStatusScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_CampaignStatus_Notation']
+    Sort_Order_NO [name: 'IX_CampaignStatus_SortOrder']
+  }
+}
+
+Table FeedbackTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'CORRECTION|APPROVAL|REJECTION|PREFERENCE_RANKING|QUALITY_RATING|ESCALATION. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Feedback Type (v1.1)
+    Controls: HumanFeedbackRecord feedback categorization
+    Supports RLHF and continuous improvement loops
+    skos:ConceptScheme URI: gt:FeedbackTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_FeedbackType_Notation']
+  }
+}
+
+Table ActionTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(20)   [unique, not null, note: 'CLASSIFY|EXTRACT|VALIDATE|ROUTE|DECIDE|ESCALATE|ENRICH|TRANSFORM. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Agent Action Type (v1.1)
+    Controls: AgentAction.actionType
+    Defines the set of actions agents can perform
+    skos:ConceptScheme URI: gt:ActionTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_ActionType_Notation']
+  }
+}
+
+Table WorkflowTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'DOCUMENT_PARSING|ENTITY_EXTRACTION|CLAIM_TRIAGE|FRAUD_DETECTION|COVERAGE_ANALYSIS. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Workflow Type (v1.1)
+    Controls: AgenticWorkflow.workflowType
+    Insurance-domain agentic workflow classification
+    skos:ConceptScheme URI: gt:WorkflowTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_WorkflowType_Notation']
+  }
+}
+
+Table DriftTypeScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'SCHEMA_DRIFT|DISTRIBUTION_DRIFT|CONCEPT_DRIFT|QUALITY_DRIFT|AGENT_DRIFT. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Drift Type (v1.1)
+    Controls: DriftDetectionEvent.Drift_Type_CD
+    Types of data/model/schema drift in GT pipelines
+    skos:ConceptScheme URI: gt:DriftTypeScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_DriftType_Notation']
+  }
+}
+
+Table SensitivityLevelScheme [headercolor: #ffcccc] {
+  Concept_ID                guid          [pk, not null, note: 'PK — UUID v4 concept identifier.']
+  Notation_CD               varchar(30)   [unique, not null, note: 'PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED|HIGHLY_RESTRICTED. skos:notation.']
+  Pref_Label_NM             varchar(100)  [not null, note: 'Display label. skos:prefLabel @en.']
+  Definition_DS             varchar(500)  [note: 'Concept definition. skos:definition.']
+  Sort_Order_NO             int           [note: 'Display sort order.']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status: Active(0)|Inactive(1).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [not null, note: 'Record creation timestamp.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp.']
+
+  Note: '''
+    🔴 SKOS ConceptScheme — Data Sensitivity Level (v1.1)
+    Controls: PIIClassification.Sensitivity_Level_CD
+    Data classification for access control governance
+    skos:ConceptScheme URI: gt:SensitivityLevelScheme
+  '''
+
+  indexes {
+    Notation_CD [unique, name: 'UX_SensitivityLevel_Notation']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ENUMERATIONS — Constrained Value Lists
+// Aligned with SKOS ConceptScheme values
+// ═══════════════════════════════════════════════════════════════
+
+Enum ValidationStatus {
+  PENDING   [note: 'Awaiting review. Default initial state.']
+  ACCEPTED  [note: 'Annotation accepted as correct.']
+  REJECTED  [note: 'Annotation rejected as incorrect.']
+  DISPUTED  [note: 'Annotation flagged for adjudication.']
+}
+
+Enum CorrectnessLevel {
+  CORRECT           [note: 'Fully correct output/decision.']
+  PARTIALLY_CORRECT [note: 'Partially correct — some elements wrong.']
+  INCORRECT         [note: 'Fully incorrect output/decision.']
+  UNNECESSARY       [note: 'Action was not needed (agentic traces).']
+  MISSING           [note: 'Required action was not taken (agentic traces).']
+}
+
+Enum StepType {
+  REASONING   [note: 'Agent reasoning/thinking step.']
+  TOOL_USE    [note: 'Tool/function invocation step.']
+  DELEGATION  [note: 'Delegation to sub-agent step.']
+  DECISION    [note: 'Decision point with alternatives.']
+  OBSERVATION [note: 'Observation/perception step.']
+}
+
+Enum DelegationOutcome {
+  SUCCESS   [note: 'Delegation completed successfully.']
+  FAILURE   [note: 'Delegation failed.']
+  TIMEOUT   [note: 'Delegation timed out.']
+  ESCALATED [note: 'Delegation escalated to higher authority.']
+}
+
+Enum DocumentType {
+  FNOL           [note: 'First Notice of Loss']
+  ESTIMATE       [note: 'Repair/damage estimate']
+  PHOTO          [note: 'Photographic evidence']
+  POLICY_DOC     [note: 'Policy document']
+  CORRESPONDENCE [note: 'Letters, emails, communications']
+  INVOICE        [note: 'Service/repair invoice']
+}
+
+Enum LayoutType {
+  TABLE      [note: 'Tabular data region']
+  HEADER     [note: 'Document/section header']
+  PARAGRAPH  [note: 'Text paragraph block']
+  FIGURE     [note: 'Image or diagram']
+  SIGNATURE  [note: 'Signature region']
+  CHECKBOX   [note: 'Checkbox or form control']
+  LOGO       [note: 'Corporate logo region']
+  FOOTER     [note: 'Document/page footer']
+}
+
+Enum DatasetType {
+  DOCUMENT_PARSING    [note: 'Dataset for document parsing GT']
+  AGENTIC_WORKFLOW    [note: 'Dataset for agentic workflow GT']
+}
+
+Enum AgentType {
+  HUMAN_ANNOTATOR  [note: 'Human annotator/reviewer']
+  AI_MODEL         [note: 'AI/ML model agent']
+  ORCHESTRATOR     [note: 'Agent orchestration coordinator']
+  QUALITY_REVIEWER [note: 'Quality assurance reviewer']
+}
+
+Enum ActivityType {
+  LABELING    [note: 'Ground truth labeling activity']
+  EXTRACTION  [note: 'Data extraction from documents']
+  VALIDATION  [note: 'Quality validation activity']
+  AGENTIC     [note: 'Agentic workflow execution']
+}
+
+Enum RecordType {
+  DOCUMENT_ANNOTATION [note: 'Document annotation GT record']
+  AGENTIC_TRACE       [note: 'Agentic workflow trace GT record']
+}
+
+Enum DataSplit {
+  TRAIN      [note: 'Training data partition']
+  VALIDATION [note: 'Validation data partition']
+  TEST       [note: 'Test data partition']
+  HOLDOUT    [note: 'Holdout data partition']
+}
+
+Enum RelevanceGrade {
+  PERFECT            [note: 'Perfect match — directly answers query.']
+  HIGHLY_RELEVANT    [note: 'Highly relevant — contains key information.']
+  RELEVANT           [note: 'Relevant — contains useful related information.']
+  MARGINALLY_RELEVANT [note: 'Marginally relevant — tangentially related.']
+  NOT_RELEVANT       [note: 'Not relevant — does not address query.']
+}
+
+// ── v1.1 Enumerations ──
+
+Enum CampaignStatus {
+  PLANNED     [note: 'Campaign planned, not yet started.']
+  IN_PROGRESS [note: 'Campaign actively collecting annotations.']
+  REVIEW      [note: 'Campaign in quality review phase.']
+  COMPLETED   [note: 'Campaign completed, dataset finalized.']
+  ARCHIVED    [note: 'Campaign archived for historical reference.']
+}
+
+Enum FeedbackType {
+  CORRECTION         [note: 'Human corrected agent output.']
+  APPROVAL           [note: 'Human approved agent output.']
+  REJECTION          [note: 'Human rejected agent output.']
+  PREFERENCE_RANKING [note: 'Human ranked output alternatives.']
+  QUALITY_RATING     [note: 'Human assigned quality rating.']
+  ESCALATION         [note: 'Issue escalated to senior reviewer.']
+}
+
+Enum ActionType {
+  CLASSIFY   [note: 'Document/entity classification action.']
+  EXTRACT    [note: 'Data extraction action.']
+  VALIDATE   [note: 'Validation/verification action.']
+  ROUTE      [note: 'Routing/triage action.']
+  DECIDE     [note: 'Decision-making action.']
+  ESCALATE   [note: 'Escalation to human/supervisor.']
+  ENRICH     [note: 'Data enrichment action.']
+  TRANSFORM  [note: 'Data transformation action.']
+}
+
+Enum WorkflowType {
+  DOCUMENT_PARSING    [note: 'Document parsing workflow.']
+  ENTITY_EXTRACTION   [note: 'Entity extraction workflow.']
+  CLAIM_TRIAGE        [note: 'Claim triage/routing workflow.']
+  FRAUD_DETECTION     [note: 'Fraud detection workflow.']
+  COVERAGE_ANALYSIS   [note: 'Coverage analysis workflow.']
+}
+
+Enum DriftType {
+  SCHEMA_DRIFT       [note: 'New or changed fields in source documents.']
+  DISTRIBUTION_DRIFT [note: 'Statistical shift in field value distributions.']
+  CONCEPT_DRIFT      [note: 'Business rules or domain semantics changed.']
+  QUALITY_DRIFT      [note: 'Declining data quality or confidence scores.']
+  AGENT_DRIFT        [note: 'AI agent behavior diverging from baseline.']
+}
+
+Enum DriftSeverity {
+  LOW      [note: 'Minor drift, monitoring only.']
+  MEDIUM   [note: 'Moderate drift, review recommended.']
+  HIGH     [note: 'Significant drift, action required.']
+  CRITICAL [note: 'Critical drift, immediate intervention needed.']
+}
+
+Enum SensitivityLevel {
+  PUBLIC           [note: 'Public data, no restrictions.']
+  INTERNAL         [note: 'Internal use only.']
+  CONFIDENTIAL     [note: 'Confidential, limited access.']
+  RESTRICTED       [note: 'Restricted, need-to-know basis.']
+  HIGHLY_RESTRICTED [note: 'Highly restricted, maximum security.']
+}
+
+Enum RegulatoryFramework {
+  NAIC         [note: 'National Association of Insurance Commissioners.']
+  SOX          [note: 'Sarbanes-Oxley Act.']
+  GDPR         [note: 'General Data Protection Regulation (EU).']
+  CCPA         [note: 'California Consumer Privacy Act.']
+  SOLVENCY_II  [note: 'Solvency II Directive (EU insurance).']
+  HIPAA        [note: 'Health Insurance Portability and Accountability Act.']
+  NIST_AI_RMF  [note: 'NIST AI Risk Management Framework.']
+  EU_AI_ACT    [note: 'EU Artificial Intelligence Act.']
+}
+
+Enum ComplianceStatus {
+  COMPLIANT            [note: 'Fully compliant with regulation.']
+  NON_COMPLIANT        [note: 'Not compliant, remediation needed.']
+  UNDER_REVIEW         [note: 'Compliance under review.']
+  REMEDIATION_REQUIRED [note: 'Remediation actions required.']
+  EXEMPT               [note: 'Exempt from this regulation.']
+}
+
+Enum ConsentType {
+  EXPLICIT_CONSENT       [note: 'Explicit data subject consent (GDPR Art 6).']
+  LEGITIMATE_INTEREST    [note: 'Legitimate interest basis.']
+  CONTRACTUAL_NECESSITY  [note: 'Necessary for contract performance.']
+  LEGAL_OBLIGATION       [note: 'Required by law.']
+  REGULATORY_EXEMPTION   [note: 'Regulatory exemption applies.']
+}
+
+Enum ConsentStatus {
+  GRANTED      [note: 'Consent currently granted.']
+  REVOKED      [note: 'Consent has been revoked.']
+  EXPIRED      [note: 'Consent has expired.']
+  NOT_REQUIRED [note: 'Consent not required for this use.']
+}
+
+Enum AIRiskClassification {
+  UNACCEPTABLE  [note: 'EU AI Act: Unacceptable risk, prohibited.']
+  HIGH_RISK     [note: 'EU AI Act: High risk, strict requirements.']
+  LIMITED_RISK  [note: 'EU AI Act: Limited risk, transparency obligations.']
+  MINIMAL_RISK  [note: 'EU AI Act: Minimal risk, no specific obligations.']
+}
+
+Enum EthicalReviewStatus {
+  NOT_REQUIRED           [note: 'No ethical review needed.']
+  PENDING                [note: 'Awaiting ethical review.']
+  IN_REVIEW              [note: 'Under ethical review.']
+  APPROVED               [note: 'Approved by ethics board.']
+  CONDITIONALLY_APPROVED [note: 'Approved with conditions.']
+  REJECTED               [note: 'Rejected by ethics board.']
+}
+
+Enum HoldType {
+  LITIGATION_HOLD          [note: 'Hold for active litigation.']
+  REGULATORY_EXAMINATION   [note: 'Hold for regulatory examination.']
+  INTERNAL_INVESTIGATION   [note: 'Hold for internal investigation.']
+  PRESERVATION_ORDER       [note: 'Court-ordered preservation.']
+}
+
+Enum HoldStatus {
+  ACTIVE   [note: 'Hold currently active.']
+  RELEASED [note: 'Hold has been released.']
+  EXPIRED  [note: 'Hold has expired.']
+}
+
+Enum PIICategory {
+  NAME              [note: 'Personal name.']
+  SSN               [note: 'Social Security Number.']
+  DATE_OF_BIRTH     [note: 'Date of birth.']
+  ADDRESS           [note: 'Physical address.']
+  PHONE             [note: 'Phone number.']
+  EMAIL             [note: 'Email address.']
+  FINANCIAL_ACCOUNT [note: 'Bank/financial account number.']
+  MEDICAL           [note: 'Medical/health information.']
+  BIOMETRIC         [note: 'Biometric data.']
+  POLICY_NUMBER     [note: 'Insurance policy number.']
+}
+
+Enum RedactionStatus {
+  NOT_REQUIRED  [note: 'No redaction needed.']
+  PENDING       [note: 'Redaction pending.']
+  REDACTED      [note: 'Content redacted (removed).']
+  TOKENIZED     [note: 'Content tokenized (replaced with token).']
+  ANONYMIZED    [note: 'Content fully anonymized.']
+  PSEUDONYMIZED [note: 'Content pseudonymized (reversible).']
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RELATIONSHIP SUMMARY (from Ontology v1.1.0)
+// ═══════════════════════════════════════════════════════════════
+// ── Dataset Structure ──
+// GroundTruthDataset → GroundTruthRecord       : gt:hasRecord (1:N) via Record.Dataset_ID FK
+// GroundTruthDataset → AnnotationGuideline      : gt:hasAnnotationGuideline (1:N) via Guideline.Dataset_ID FK
+// GroundTruthDataset → GoldStandard             : gt:hasGoldStandard (1:N) via GoldStandard.Dataset_ID FK
+// GroundTruthDataset → QualityMetrics           : gt:hasQualityMetrics (1:N snapshots) via Metrics.Dataset_ID FK
+// GroundTruthDataset → SourceDocument           : N:M via DatasetDocument junction
+// GroundTruthDataset → GroundTruthDataset       : prov:wasRevisionOf (self-FK version chain)
+// GroundTruthDataset → ResponsibleAIMetadata    : gt:hasRAIMetadata (1:N) via RAI.Dataset_ID FK [v1.1]
+// GroundTruthDataset → ActiveLearningConfig     : gt:hasActiveLearningConfig (1:N) via AL.Dataset_ID FK [v1.1]
+// GroundTruthDataset → ConsentRecord             : gt:consentAppliesToDataset (1:N) via Consent.Dataset_ID FK [v1.1]
+//
+// ── Annotation Structure ──
+// DocumentAnnotation → SourceDocument            : gt:hasSourceDocument (N:1) via FK
+// DocumentAnnotation → BoundingBox               : gt:hasBoundingBox (1:N) via BoundingBox.Annotation_ID FK
+// DocumentAnnotation → GoldStandard              : gt:validatedAgainst (N:1) via FK
+// DocumentAnnotation → PIIClassification         : gt:hasPIIClassification (1:N) via PII.Annotation_ID FK [v1.1]
+// RelationAnnotation → DocumentAnnotation        : gt:subjectAnnotation (N:1) via FK
+// RelationAnnotation → DocumentAnnotation        : gt:objectAnnotation (N:1) via FK
+// LayoutAnnotation   → LayoutAnnotation          : gt:parentRegion (self-ref, hierarchy)
+//
+// ── RAG Retrieval Ground Truth ──
+// RetrievalRelevanceAnnotation → VectorStoreSource : gt:hasVectorStoreSource (N:1) via FK
+// RetrievalRelevanceAnnotation → RelevanceGradeScheme : gt:relevanceGrade (N:1) via Relevance_Grade_CD
+// RetrievalRelevanceAnnotation inherits DocumentAnnotation (IS-A) via Record_ID FK
+//
+// ── Agentic Trace Structure ──
+// AgenticTraceRecord → PlanStepRecord            : gt:hasStep (1:N, ordered) via PlanStep.Trace_ID FK
+// AgenticTraceRecord → GoldStandard              : gt:hasExpectedOutcome (N:1) via FK
+// AgenticTraceRecord → AgenticTraceEvaluation    : gt:evaluatesWorkflow (1:N) via Eval.Trace_ID FK [v1.1]
+// DelegationRecord   → Agent                     : gt:delegatedTo (N:1) via FK
+//
+// ── Regulatory & Governance (v1.1) ──
+// RegulatoryComplianceRecord → GroundTruthDataset : gt:appliesToDataset (N:1) via FK
+// LegalHold → GroundTruthDataset                  : gt:holdAppliesToDataset (N:M) via LegalHoldDataset junction
+// LegalHold → GroundTruthRecord                   : gt:holdAppliesToAnnotation (N:M) via LegalHoldAnnotation junction
+// ModelCard → GroundTruthDataset                   : gt:trainingDataProvenance (N:1) via FK
+// ModelCard → GroundTruthDataset                   : gt:evaluationDataset (N:1) via FK
+// ModelCard → ResponsibleAIMetadata                : gt:modelCardRAI (N:1) via FK
+// DriftDetectionEvent → GroundTruthDataset         : gt:driftAffectsDataset (N:1) via FK
+//
+// ── Cross-Ontology (v1.1, Section 9E) ──
+// SourceDocument → cdi:IngestedDocument            : gt:sourceIngestedDocument
+// GroundTruthAnnotation → ins-claims:Claim         : gt:derivedFromClaim
+// EntityAnnotation → ins-claims:Claim              : gt:promotesToClaimEntity
+// GroundTruthAnnotation → cdip:ProcessStage        : gt:triggeredByProcessStage
+// GroundTruthAnnotation → bpm:AuditableEntity      : gt:inheritsAuditFrom
+// GroundTruthAnnotation → OntologyVersionSnapshot  : gt:validatedAgainstOntology
+//
+// ── Provenance (PROV-O) ──
+// GroundTruthRecord  → Agent                     : prov:wasAttributedTo (N:1) via FK
+// GroundTruthRecord  → Activity                  : prov:wasGeneratedBy (N:1) via FK
+// Activity           → SourceDocument            : prov:used (N:M) via ActivityUsedDocument junction
+// Activity           → Agent                     : prov:wasAssociatedWith (N:M) via ActivityAgent junction
+// Agent              → Agent                     : prov:actedOnBehalfOf (self-FK delegation chain)
+// GroundTruthAnnotation → GroundTruthAnnotation  : prov:wasRevisionOf (annotation version chain) [v1.1]
+// DatasetVersion → DatasetVersion                : prov:wasRevisionOf (dataset version chain) [v1.1]
+//
+// ── IS-A Hierarchies (implemented via discriminator + subtype tables) ──
+// GroundTruthDataset subtypes: DocumentParsing, AgenticWorkflow (via Dataset_Type_CD)
+// GroundTruthRecord  subtypes: DocumentAnnotation, AgenticTraceRecord (via Record_Type_CD)
+// DocumentAnnotation subtypes: FieldExtraction, EntityMention, Relation, Layout, Classification, RetrievalRelevanceAnnotation (via Annotation_Type_CD)
+// PlanStepRecord     subtypes: ToolInvocation, Decision, Delegation (via Step_Type_CD)
+// Agent              subtypes: HumanAnnotator, AIModel, Orchestrator, QualityReviewer (via Agent_Type_CD)
+// Activity           subtypes: Labeling, Extraction, Validation, Agentic (via Activity_Type_CD)

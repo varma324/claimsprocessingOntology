@@ -1,0 +1,1205 @@
+// ============================================================
+// LOGICAL DATA MODEL - Commercial Property Insurance Claims
+// ============================================================
+// Based on: Microsoft Common Data Model (CDM) for P&C Insurance
+// Aligned with: ins-claims Ontology (Claims_Ontology.ttl)
+// Process Type: Commercial Property Claims
+// Standards: ISO 20022, ACORD, W3C PROV-O, OWL 2 DL, SKOS, GeoSPARQL, SHACL
+// Version: 1.2.0 | Date: 2026-02-09
+// Reference: https://learn.microsoft.com/en-us/common-data-model/schema/core/industrycommon/financialservices/propertyandcasualtydatamodel/overview
+// ============================================================
+
+Project PropertyAndCasualtyInsurance_Logical {
+  database_type: 'Logical'
+  Note: '''
+    # Commercial Property Insurance Claims — Logical Data Model
+
+    ## Process Type
+    **Commercial Property Claims** — covers office buildings, warehouses,
+    retail spaces, industrial facilities, and other business-owned properties.
+
+    ## Source
+    Microsoft Common Data Model (CDM) Property and Casualty Data Model
+    aligned with ins-claims ontology (OWL 2 DL, PROV-O, SKOS, GeoSPARQL, SHACL)
+
+    ## Naming Conventions (from Ontology)
+    | Suffix | Meaning | Datatype |
+    |--------|---------|----------|
+    | _ID | Identifiers | GUID (UUID v4) |
+    | _CD | Codes | INT (constrained list) or VARCHAR |
+    | _NM | Names | VARCHAR(255) |
+    | _AM | Amounts | DECIMAL(19,4) + ISO 4217 currency |
+    | _PC | Percentages | DECIMAL(5,2) range [0,100] |
+    | _NO | Numbers/Dates | DATETIME/INT/VARCHAR |
+    | _DS | Descriptions | VARCHAR(500) |
+    | _TX | Text | TEXT (unlimited) |
+
+    ## CDM Source Prefix
+    All CDM source column names use msfsi_ prefix (Microsoft Financial Services Industry)
+
+    ## Audit Columns (Layer 1 — System Metadata)
+    Every entity includes: Created_On_NO, Modified_On_NO, State_Code_CD,
+    Status_Code_CD, Import_Sequence_NO, Overridden_Created_On_NO
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CLAIM ENTITY — Core Commercial Property Claims Lifecycle
+// ins-claims:Claim | owl:Class, prov:Entity
+// CDM: PropertyandCasualtyDataModel/Claim
+// ═══════════════════════════════════════════════════════════════
+
+Table Claim [headercolor: #e1ffe1] {
+  Claim_ID                  guid          [pk, not null, note: 'PK — UUID v4 unique claim identifier. CDM: claimId (msfsi_claimid). owl:FunctionalProperty.']
+  Claim_Number_NO           varchar(100)  [unique, note: 'Business key — source system claim number. CDM: claimnumber (msfsi_claimnumber). SHACL: UUID pattern ^[0-9a-f]{8}-...']
+  Claim_Name_NM             varchar(100)  [note: 'Human-readable claim name. CDM: name (msfsi_name).']
+  Claim_Type_CD             int           [note: 'Claim type code: Accident(1)|Disaster(2)|Injury(3)|Loss(4). CDM: claimtype (msfsi_claimtype). skos:ConceptScheme.']
+  Claim_Status_CD           int           [not null, default: 0, note: 'Lifecycle status: Active(0)|Inactive(1). CDM: statecode. Maps to ins-claims:ClaimStatusScheme.']
+  Status_Reason_CD          int           [default: 1, note: 'Detailed status reason. CDM: statuscode. Maps to SKOS ordered sequence.']
+  Resolved_State_CD         int           [note: 'Resolution: Withdrawn(1)|Approved(2)|Rejected(3). CDM: resolvedstate (msfsi_resolvedstate).']
+  Description_DS            varchar(100)  [note: 'Claim description. CDM: description (msfsi_description).']
+  Guideline_TX              varchar(2000) [note: 'Free-form admin guidelines through claims process. CDM: claimguideline (msfsi_claimguideline).']
+  Reporting_Channel_CD      int           [note: 'First notice channel: Phone(1)|Website(2)|VirtualAgent(3)|Mobile(4)|Agent(5). CDM: reportingchannel (msfsi_reportingchannel). skos:inScheme → ReportingChannelScheme. Agent(5) covers Producers, Agents, Brokers, Agencies submitting FNOLs on behalf of insured.']
+  Rejection_Reason_DS       varchar(100)  [note: 'Rejection reason text. CDM: rejectionreason (msfsi_rejectionreason).']
+
+  // ── Financial Amounts (Layer 5) ──
+  Amount_Requested_AM       decimal(19,4) [note: 'Amount requested by claimant. CDM: amountrequested (msfsi_amountrequested). ins-claims:claimAmount.']
+  Amount_Requested_Base_AM  decimal(19,4) [note: 'Amount requested in base currency. CDM: amountrequested_Base (msfsi_amountrequested_base).']
+  Amount_Adjuster_Submitted_AM decimal(19,4) [note: 'Adjuster inspection amount. CDM: amountadjustersubmitted (msfsi_amountadjustersubmitted).']
+  Amount_Adjuster_Submitted_Base_AM decimal(19,4) [note: 'Adjuster amount in base currency. CDM: amountadjustersubmitted_Base.']
+  Amount_Paid_AM            decimal(19,4) [note: 'Total amount paid on claim. CDM: amountpaid (msfsi_amountpaid).']
+  Amount_Paid_Base_AM       decimal(19,4) [note: 'Amount paid in base currency. CDM: amountpaid_Base (msfsi_amountpaid_base).']
+
+  // ── Dates (Layer 5) ──
+  Date_Of_Loss_DT           datetime      [note: 'Date loss occurred. CDM: dateofloss (msfsi_dateofloss). ISO 8601. SHACL: ≤ FNOL date.']
+  First_Notice_Of_Loss_Date_DT datetime   [note: 'FNOL date. CDM: firstnoticeoflossdate (msfsi_firstnoticeoflossdate). ins-claims:reportedDate.']
+  Assessment_Date_DT        datetime      [note: 'Adjuster assessment date. CDM: assessmentdate (msfsi_assessmentdate).']
+  Resolved_Date_DT          datetime      [note: 'Resolution date. CDM: resolveddate (msfsi_resolveddate).']
+
+  // ── Foreign Keys ──
+  Policy_ID                 guid          [not null, ref: > Policy.Policy_ID, note: 'FK → Policy. CDM: policy. ins-claims:hasPolicy (1:1, owl:FunctionalProperty). SHACL: exactly 1.']
+  Cause_Of_Loss_ID          guid          [ref: > CauseOfLoss.CauseOfLoss_ID, note: 'FK → CauseOfLoss. CDM: causeofloss. skos:inScheme → CauseOfLossScheme.']
+  Coverage_ID               guid          [ref: > Coverage.Coverage_ID, note: 'FK → Coverage. CDM: coverage. Reference coverage on claim.']
+  Assigned_To_Party_ID      guid          [ref: > Party.Party_ID, note: 'FK → Party (adjuster). ins-claims:assignedTo (1:1, owl:FunctionalProperty).']
+  Submitter_Party_Role_ID   guid          [ref: > PartyRole.PartyRole_ID, note: 'FK → PartyRole (claim submitter). ins-claims:submittedBy via FNOL. The PartyRole that submitted the FNOL (Insured, Producer, Agent, Broker, or Agency). Nullable — set when FNOL origin is tracked.']
+
+  // ── Audit / System Metadata (Layer 1) ──
+  Created_On_NO             datetime      [note: 'Record creation timestamp. CDM: createdon. dcterms:created. owl:AnnotationProperty.']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp. CDM: modifiedon. dcterms:modified.']
+  Import_Sequence_NO        int           [note: 'Import sequence number. CDM: importSequenceNumber.']
+  Overridden_Created_On_NO  date          [note: 'Migration timestamp. CDM: overriddenCreatedOn.']
+  Timezone_Rule_Version_NO  int           [note: 'Internal timezone rule. CDM: timeZoneRuleVersionNumber.']
+  UTC_Conversion_TZ_Code_NO int           [note: 'UTC timezone code at creation. CDM: UTCConversionTimeZoneCode.']
+  Business_Effective_DT  datetime      [note: 'When business event occurred. ins-claims:Business_EffectiveDateTime. xsd:dateTime.']
+  Runtime_Context_TX        text          [note: 'Environment config, resources. ins-claims:runtimeContext. rdf:JSON. owl:AnnotationProperty.']
+
+  Note: '''
+    🟢 Layer 5 — Canonical Commercial Property Claim Record (post-validation)
+    OWL: ins-claims:Claim a owl:Class, prov:Entity
+    CDM: PropertyandCasualtyDataModel/Claim
+    URI Pattern: /claims/{Claim_ID}
+    SHACL Constraints:
+    - ClaimShape: 1 Policy, 1+ Property, 1 Loss, amount > 0
+    - LossDateValidation: Date_Of_Loss ≤ First_Notice_Of_Loss_Date
+    Provenance: prov:wasRevisionOf → ClaimRevision
+    Inverse: ins-claims:policyFor (Policy → Claim)
+    Property Chain: hasLossLocation = owns → locatedAt
+    FNOL Submission: ins-claims:wasGeneratedByFNOL → FNOL (prov:Activity)
+    Submitter: Insured | Producer | Agent | Broker | Agency (via PartyRole)
+    Reporting_Channel_CD = Agent(5) for producer/agent/broker/agency submissions
+    Submitter_Party_Role_ID FK tracks which PartyRole submitted the FNOL
+  '''
+
+  indexes {
+    Claim_Number_NO [unique, name: 'UX_Claim_Number']
+    Policy_ID [name: 'IX_Claim_Policy']
+    Claim_Status_CD [name: 'IX_Claim_Status']
+    Date_Of_Loss_DT [name: 'IX_Claim_DateOfLoss']
+    Assigned_To_Party_ID [name: 'IX_Claim_Adjuster']
+    Submitter_Party_Role_ID [name: 'IX_Claim_Submitter']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOSS ENTITY — Loss Event Details
+// ins-claims:Loss | owl:Class, prov:Entity
+// ═══════════════════════════════════════════════════════════════
+
+Table Loss [headercolor: #e1ffe1] {
+  Loss_ID                   guid          [pk, not null, note: 'PK — UUID v4 loss event identifier.']
+  Claim_ID                  guid          [unique, not null, ref: > Claim.Claim_ID, note: 'FK → Claim (1:1 Functional). ins-claims:hasLoss.']
+  Loss_Date_DT              datetime      [not null, note: 'Loss occurrence date/time. ins-claims:lossDate. ISO 8601. SHACL: ≤ reportedDate.']
+  Loss_Description_TX       text          [note: 'Detailed loss description. ins-claims:lossDescription. dcterms:description.']
+  Cause_Of_Loss_ID          guid          [ref: > CauseOfLoss.CauseOfLoss_ID, note: 'FK → CauseOfLoss. ins-claims:causeOfLoss. skos:inScheme → CauseOfLossScheme.']
+  Location_ID               guid          [ref: > LossLocation.Location_ID, note: 'FK → LossLocation. geo:hasLocation (1:1).']
+  Attributed_To_Party_ID    guid          [ref: > Party.Party_ID, note: 'FK → Party. prov:wasAttributedTo (attribution).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    OWL: ins-claims:Loss a owl:Class, prov:Entity
+    Provenance: prov:wasAttributedTo → Party (who reported/caused)
+    Geospatial: geo:hasLocation → LossLocation
+  '''
+
+  indexes {
+    Claim_ID [unique, name: 'UX_Loss_Claim']
+    Loss_Date_DT [name: 'IX_Loss_Date']
+    Cause_Of_Loss_ID [name: 'IX_Loss_CauseOfLoss']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CAUSE OF LOSS — Standard Code Scheme
+// iso20022:CauseOfLossScheme | skos:ConceptScheme
+// CDM: PropertyandCasualtyDataModel/CauseOfLoss
+// ═══════════════════════════════════════════════════════════════
+
+Table CauseOfLoss [headercolor: #ffcccc] {
+  CauseOfLoss_ID            guid          [pk, not null, note: 'PK — UUID v4. CDM: causeoflossId (msfsi_causeoflossid).']
+  Name_NM                   varchar(100)  [note: 'Cause of loss name. CDM: name (msfsi_name). skos:prefLabel.']
+  CauseOfLoss_LOB_ID        guid          [note: 'FK → CauseOfLossLOB. CDM: causeoflosslob. Perils that trigger loss.']
+  Policy_Part_ID            guid          [note: 'FK → Policy part. CDM: policypart. Coverage/Exclusions reference.']
+  Policy_Part_Type          varchar(100)  [note: 'Policy part entity type. CDM: policypartType.']
+  Premium_Amount_AM         decimal(19,4) [note: 'Premium for cause of loss. CDM: premiumamount (msfsi_premiumamount).']
+  Premium_Amount_Base_AM    decimal(19,4) [note: 'Premium in base currency. CDM: premiumamount_Base (msfsi_premiumamount_base).']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+
+  Note: '''
+    🔴 Industry Standard — ISO 20022 / ACORD
+    skos:ConceptScheme — Standard cause of loss codes
+    CDM Entity: CauseOfLoss
+    Perils: Fire | Wind | Water | Theft | Liability | Earthquake | Flood
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// POLICY ENTITY — Insurance Contract
+// ins-claims:Policy | owl:Class
+// CDM: PropertyandCasualtyDataModel/Policy
+// ═══════════════════════════════════════════════════════════════
+
+Table Policy [headercolor: #e1ffe1] {
+  Policy_ID                 guid          [pk, not null, note: 'PK — UUID v4 policy identifier. CDM: policyId (msfsi_policyid).']
+  Policy_Number_NO          varchar(100)  [unique, note: 'Source system policy number. CDM: policynumber (msfsi_policynumber).']
+  Policy_Name_NM            varchar(100)  [note: 'Policy display name. CDM: name (msfsi_name).']
+  Policy_Type_CD            int           [note: 'Policy type code. CDM: policytype (msfsi_policytype). Constrained value list.']
+  Policy_Status_CD          int           [note: 'Status: New|Renewed|Expired|Cancelled. CDM: policystatus (msfsi_policystatus).']
+  State_Code_CD             int           [not null, default: 0, note: 'Record status. CDM: statecode.']
+  Status_Code_CD            int           [default: 1, note: 'Status reason. CDM: statuscode.']
+
+  // ── Foreign Keys ──
+  Insurer_ID                guid          [ref: > Insurer.Insurer_ID, note: 'FK → Insurer. CDM: insurer. The insurer on the policy.']
+  Product_ID                guid          [ref: > PolicyProduct.Product_ID, note: 'FK → PolicyProduct. CDM: policyproduct. Product sold in policy.']
+  Parent_Policy_ID          guid          [ref: > Policy.Policy_ID, note: 'Self-FK for amendments/collective. CDM: parentpolicy.']
+
+  // ── Premium & Financial ──
+  Total_Premium_AM          decimal(19,4) [note: 'Total premium over policy term. CDM: totalpremium (msfsi_totalpremium).']
+  Total_Premium_Base_AM     decimal(19,4) [note: 'Total premium in base currency. CDM: totalpremium_Base.']
+  Paid_Premium_AM           decimal(19,4) [note: 'Premium paid for billing period. CDM: paidpremium (msfsi_paidpremium).']
+  Paid_Premium_Base_AM      decimal(19,4) [note: 'Paid premium in base currency. CDM: paidpremium_Base.']
+  Transaction_Premium_AM    decimal(19,4) [note: 'Premium change in billing period. CDM: transactionpremium (msfsi_transactionpremium).']
+  Transaction_Premium_Base_AM decimal(19,4) [note: 'Transaction premium in base currency. CDM: transactionpremium_Base.']
+  Premium_Adjustment_AM     decimal(19,4) [note: 'Premium adjustment value. CDM: premiumadjustment (msfsi_premiumadjustment).']
+  Premium_Adjustment_Base_AM decimal(19,4) [note: 'Premium adjustment in base currency. CDM: premiumadjustment_Base.']
+  Premium_Over_Term_AM      decimal(19,4) [note: 'Premium over term. CDM: premiumoverterm (msfsi_premiumoverterm).']
+  Premium_Over_Term_Base_AM decimal(19,4) [note: 'Premium over term in base currency. CDM: premiumoverterm_Base.']
+  Surrender_Value_AM        decimal(19,4) [note: 'Early cancellation value. CDM: surrendervalue (msfsi_surrendervalue).']
+  Surrender_Value_Base_AM   decimal(19,4) [note: 'Surrender value in base currency. CDM: surrendervalue_Base.']
+  Premium_Frequency_CD      int           [note: 'Payment frequency: Monthly(1)|Quarterly(2)|Semiannual(3)|Annual(4). CDM: premiumfrequency.']
+
+  // ── Dates ──
+  Effective_Date_NO         datetime      [note: 'Policy effective date. CDM: effectivedate (msfsi_effectivedate).']
+  Expiration_Date_NO        datetime      [note: 'Policy expiration date. CDM: expirationdate (msfsi_expirationdate).']
+  Sale_Date_NO              datetime      [note: 'Policy sale date (may precede effective). CDM: saledate (msfsi_saledate).']
+  Cancellation_Date_NO      datetime      [note: 'Cancellation date. CDM: cancellationdate (msfsi_cancellationdate).']
+  Renewal_Date_NO           datetime      [note: 'Next renewal date. CDM: renewaldate (msfsi_renewaldate).']
+  Last_Renewal_Date_NO      datetime      [note: 'Last renewal date. CDM: lastrenewaldate (msfsi_lastrenewaldate).']
+  Last_Payment_Date_NO      datetime      [note: 'Last premium payment date. CDM: lastpaymentdate (msfsi_lastpaymentdate).']
+  Payment_Due_Date_NO       datetime      [note: 'Next payment due date. CDM: paymentduedate (msfsi_paymentduedate).']
+  Paid_To_Date_NO           datetime      [note: 'Policy active until date. CDM: paidtodate (msfsi_paidtodate).']
+
+  // ── Cancellation ──
+  Cancellation_Type_CD      int           [note: 'Cancellation reason code. CDM: cancellationtype (msfsi_cancellationtype). Constrained.']
+  Cancellation_Reason_DS    varchar(100)  [note: 'Cancellation reason text. CDM: cancellationreason (msfsi_cancellationreason).']
+
+  // ── Versioning ──
+  Quote_Number_NO           varchar(100)  [note: 'Initial quote number. CDM: quotenumber (msfsi_quotenumber).']
+  Quote_Revision_NO         varchar(100)  [note: 'Quote revision. CDM: quoterevisionnumber (msfsi_quoterevisionnumber).']
+  Amendment_Number_NO       varchar(100)  [note: 'Amendment version. CDM: amendmentnumber (msfsi_amendmentnumber).']
+  Revision_Number_NO        varchar(100)  [note: 'Policy revision. CDM: revisionnumber (msfsi_revisionnumber).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+  Timezone_Rule_Version_NO  int           [note: 'CDM: timeZoneRuleVersionNumber']
+  UTC_Conversion_TZ_Code_NO int           [note: 'CDM: UTCConversionTimeZoneCode']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    OWL: ins-claims:Policy a owl:Class
+    CDM Entity: Policy
+    Inverse: ins-claims:policyFor → Claim
+    Commercial property insurance contract
+    Supports parent-child hierarchy for amendments & collective policies
+  '''
+
+  indexes {
+    Policy_Number_NO [unique, name: 'UX_Policy_Number']
+    Insurer_ID [name: 'IX_Policy_Insurer']
+    Policy_Status_CD [name: 'IX_Policy_Status']
+    Effective_Date_NO [name: 'IX_Policy_EffectiveDate']
+    Expiration_Date_NO [name: 'IX_Policy_ExpirationDate']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// POLICY PRODUCT & LINE OF BUSINESS
+// CDM: PolicyProduct, LOB, PolicyProductLOB
+// ═══════════════════════════════════════════════════════════════
+
+Table PolicyProduct [headercolor: #ffcccc] {
+  Product_ID                guid          [pk, not null, note: 'PK — CDM: policyproductId.']
+  Product_Name_NM           varchar(100)  [note: 'Product name. CDM: name.']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+
+  Note: '''
+    🔴 Industry Standard — acord:ProductCoverage
+    CDM Entity: PolicyProduct
+    A product is comprised of one or more Lines of Business
+  '''
+}
+
+Table LOB [headercolor: #ffcccc] {
+  LOB_ID                    guid          [pk, not null, note: 'PK — CDM: lobId.']
+  LOB_Name_NM               varchar(100)  [note: 'Line of Business name. CDM: name.']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🔴 Industry Standard — ACORD LOB
+    CDM Entity: LOB
+    Defines coverages, exclusions, inclusions, cause of loss
+  '''
+}
+
+Table PolicyProductLOB [headercolor: #f0f0f0] {
+  ProductLOB_ID             guid          [pk, not null, note: 'PK — Junction identifier.']
+  Product_ID                guid          [not null, ref: > PolicyProduct.Product_ID, note: 'FK → PolicyProduct.']
+  LOB_ID                    guid          [not null, ref: > LOB.LOB_ID, note: 'FK → LOB.']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '⚪ Junction — Product to LOB (CDM: PolicyProductLOB)'
+
+  indexes {
+    (Product_ID, LOB_ID) [unique, name: 'UX_ProductLOB']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// COVERAGE ENTITY — Protection Under Policy
+// ins-claims:Coverage | owl:Class
+// CDM: PropertyandCasualtyDataModel/Coverage
+// ═══════════════════════════════════════════════════════════════
+
+Table Coverage [headercolor: #e1ffe1] {
+  Coverage_ID               guid          [pk, not null, note: 'PK — UUID v4. CDM: coverageId (msfsi_coverageid).']
+  Coverage_Name_NM          varchar(100)  [note: 'Coverage name. CDM: name (msfsi_name).']
+  Coverage_Type_CD          int           [note: 'Type: Building|Contents|BusinessInterruption|Liability. CDM: coveragetype (msfsi_coveragetype).']
+  Description_DS            varchar(100)  [note: 'Coverage benefit description. CDM: description (msfsi_description).']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+
+  // ── Foreign Keys ──
+  Policy_ID                 guid          [ref: > Policy.Policy_ID, note: 'FK → Policy. CDM: policy. Policy that includes coverage.']
+  LOB_ID                    guid          [ref: > LOB.LOB_ID, note: 'FK → LOB. CDM: lob. Line of business.']
+  Coverage_LOB_ID           guid          [note: 'FK → CoverageLOB. CDM: coveragelob. Coverage in LOB definition.']
+
+  // ── Limits & Deductibles ──
+  Deductible_Amount_AM      decimal(19,4) [note: 'Deductible amount. CDM: deductibleamount (msfsi_deductibleamount). SHACL: ≥ 0.']
+  Deductible_Amount_Base_AM decimal(19,4) [note: 'Deductible in base currency. CDM: deductibleamount_Base.']
+  Deductible_Code_CD        int           [note: 'Deductible code. CDM: deductiblecode (msfsi_deductiblecode). Constrained.']
+  Limit_Amount_AM           decimal(19,4) [note: 'Maximum coverage limit. CDM: limitamount (msfsi_limitamount). SHACL: > 0.']
+  Limit_Amount_Base_AM      decimal(19,4) [note: 'Limit in base currency. CDM: limitamount_Base.']
+  Limit_Amount_Aggregate_AM decimal(19,4) [note: 'Aggregate limit for all occurrences. CDM: limitamountaggregate (msfsi_limitamountaggregate).']
+  Limit_Amount_Aggregate_Base_AM decimal(19,4) [note: 'Aggregate limit in base currency. CDM: limitamountaggregate_Base.']
+  Limit_Each_Occurrence_AM  decimal(19,4) [note: 'Per-occurrence limit. CDM: limiteachoccurrence (msfsi_limiteachoccurrence).']
+  Limit_Each_Occurrence_Base_AM decimal(19,4) [note: 'Per-occurrence limit in base currency. CDM: limiteachoccurrence_Base.']
+  Limit_Each_Person_AM      decimal(19,4) [note: 'Per-person limit. CDM: limiteachperson (msfsi_limiteachperson).']
+  Limit_Each_Person_Base_AM decimal(19,4) [note: 'Per-person limit in base currency. CDM: limiteachperson_Base.']
+  Limit_Code_CD             int           [note: 'Limit code. CDM: limitcode (msfsi_limitcode). Constrained.']
+
+  // ── Premium & Rates ──
+  Premium_Amount_AM         decimal(19,4) [note: 'Coverage premium for policy period. CDM: premiumamount (msfsi_premiumamount).']
+  Premium_Amount_Base_AM    decimal(19,4) [note: 'Premium in base currency. CDM: premiumamount_Base.']
+  Base_Rate_PC              decimal(15,4) [note: 'Base rate before RMF. CDM: baserate (msfsi_baserate).']
+  Rate_PC                   decimal(15,4) [note: 'Final rate after modifications. CDM: rate (msfsi_rate).']
+  Premium_Adjustment_Factor_PC decimal(15,4) [note: 'Rate modification factor. CDM: premiumadjustmentfactor (msfsi_premiumadjustmentfactor).']
+  Commission_Rate_PC        decimal(15,4) [note: 'Commission rate. CDM: commisionrate (msfsi_commisionrate).']
+
+  // ── Discounts ──
+  Discount_Amount_AM        decimal(19,4) [note: 'Discount on coverage. CDM: discountamount (msfsi_discountamount).']
+  Discount_Amount_Base_AM   decimal(19,4) [note: 'Discount in base currency. CDM: discountamount_Base.']
+  Discount_Percent_PC       decimal(15,4) [note: 'Discount percentage. CDM: discountpercent (msfsi_discountpercent).']
+
+  // ── Validity Dates ──
+  Valid_From_DT              datetime      [note: 'Coverage start date. CDM: validfrom (msfsi_validfrom).']
+  Valid_To_DT                datetime      [note: 'Coverage end date. CDM: validto (msfsi_validto).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+  Timezone_Rule_Version_NO  int           [note: 'CDM: timeZoneRuleVersionNumber']
+  UTC_Conversion_TZ_Code_NO int           [note: 'CDM: UTCConversionTimeZoneCode']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    OWL: ins-claims:Coverage a owl:Class
+    CDM Entity: Coverage
+    SHACL: CoverageShape — deductible ≥ 0, limit > 0
+    ins-claims:appliesTo → Property
+    acord:providesFor → ProductCoverage
+    SHACL: Deductible ≤ Coverage limit
+    Commercial types: Building, Contents, Business Interruption, Liability
+  '''
+
+  indexes {
+    Policy_ID [name: 'IX_Coverage_Policy']
+    Coverage_Type_CD [name: 'IX_Coverage_Type']
+    (Valid_From_DT, Valid_To_DT) [name: 'IX_Coverage_Validity']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PROPERTY ENTITY — Insured Commercial Property/Asset
+// ins-claims:Property | owl:Class
+// ═══════════════════════════════════════════════════════════════
+
+Table Property [headercolor: #e1ffe1] {
+  Property_ID               guid          [pk, not null, note: 'PK — UUID v4 property identifier.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:owns (1:N). SHACL: Claim must own ≥ 1 Property.']
+  Property_Type_CD          int           [note: 'Type: Commercial|Industrial|Retail|Office|Warehouse. skos:ConceptScheme.']
+  Construction_Type_CD      int           [note: 'Construction: Frame|Masonry|Steel|Concrete|Mixed. skos:ConceptScheme.']
+  Property_Address_TX       varchar(500)  [note: 'Full property address. ins-claims:propertyAddress.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'Record creation timestamp']
+  Modified_On_NO            datetime      [note: 'Last modification timestamp']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    OWL: ins-claims:Property a owl:Class
+    SHACL: PropertyShape — must have 1 LossLocation
+    ins-claims:locatedAt → LossLocation (1:1, owl:FunctionalProperty)
+    ins-claims:ownedBy (inverse) → Claim
+    Commercial property types: Office, Warehouse, Retail, Industrial
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Property_Claim']
+    Property_Type_CD [name: 'IX_Property_Type']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INSURED COMMERCIAL ASSET — Specialized Commercial Property
+// CDM: PropertyandCasualtyDataModel/InsuredHomeAsset (repurposed for commercial)
+// ═══════════════════════════════════════════════════════════════
+
+Table InsuredCommercialAsset [headercolor: #e1ffe1] {
+  CommercialAsset_ID        guid          [pk, not null, note: 'PK — CDM: insuredhomeassetId (msfsi_insuredhomeassetid). Repurposed for commercial.']
+  Name_NM                   varchar(100)  [note: 'CDM: name (msfsi_name)']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+
+  // ── Property Attributes ──
+  Asset_Description_DS      varchar(100)  [note: 'Asset description. CDM: assetdescription (msfsi_assetdescription).']
+  Description_DS            varchar(100)  [note: 'Location description. CDM: description (msfsi_description).']
+  Type_Of_Property_CD       int           [note: 'Office|Warehouse|Retail|Industrial|Mixed-Use. CDM: typeofproperty (msfsi_typeofproperty). Constrained.']
+  Area_Usage_Type_CD        int           [note: 'Commercial|Industrial|Retail. CDM: areausagetype (msfsi_areausagetype).']
+  Property_Ownership_CD     int           [note: 'Owned|Mortgaged|Leased. CDM: propertyownership (msfsi_propertyownership).']
+  Property_Rating_CD        int           [note: 'Condition rating. CDM: propertyrating (msfsi_propertyrating). Constrained.']
+  Property_Usage_CD         int           [note: 'Owner-occupied|Tenant-occupied|Vacant. CDM: propertyusage (msfsi_propertyusage).']
+  Registration_Type_CD      int           [note: 'Lease type classification. CDM: registrationtype (msfsi_registrationtype).']
+
+  // ── Address ──
+  Street_Address_TX         varchar(100)  [note: 'CDM: streetaddress (msfsi_streetaddress)']
+  City_NM                   varchar(100)  [note: 'CDM: city (msfsi_city)']
+  State_NM                  varchar(100)  [note: 'CDM: state (msfsi_state)']
+  Postal_Code_CD            varchar(100)  [note: 'CDM: postalcode (msfsi_postalcode)']
+  Country_Region_NM         varchar(100)  [note: 'CDM: countryregion (msfsi_countryregion)']
+
+  // ── Physical Attributes ──
+  Year_Built_NO             int           [note: 'CDM: yearbuilt (msfsi_yearbuilt)']
+  Number_Of_Floors_NO       int           [note: 'CDM: numberoffloors (msfsi_numberoffloors)']
+  Number_Of_Rooms_NO        int           [note: 'Number of units/suites. CDM: numberofrooms (msfsi_numberofrooms)']
+  Number_Of_Structures_NO   int           [note: 'CDM: numberofstructures (msfsi_numberofstructures)']
+  Number_Of_Garage_Spaces_NO int          [note: 'Parking spaces. CDM: numberofgaragespaces (msfsi_numberofgaragespaces)']
+  Total_Square_Feet_NO      int           [note: 'CDM: totalsquarefeet (msfsi_totalsquarefeet)']
+  Land_Area_Acres_NO        decimal(15,4) [note: 'CDM: landareausacres (msfsi_landareausacres)']
+
+  // ── Financial ──
+  Fair_Market_Value_AM      decimal(19,4) [note: 'Estimated value at policy issuance. CDM: fairmarketvalue (msfsi_fairmarketvalue).']
+  Fair_Market_Value_Base_AM decimal(19,4) [note: 'FMV in base currency. CDM: fairmarketvalue_Base.']
+  Purchase_Amount_AM        decimal(19,4) [note: 'Purchase price. CDM: purchaseamount (msfsi_purchaseamount).']
+  Purchase_Amount_Base_AM   decimal(19,4) [note: 'Purchase price in base currency. CDM: purchaseamount_Base.']
+  Purchase_Date_DT          datetime      [note: 'CDM: purchasedate (msfsi_purchasedate)']
+
+  // ── Other ──
+  Property_Improvements_DS  varchar(100)  [note: 'Improvements/tenant buildouts. CDM: propertyimprovements (msfsi_propertyimprovements)']
+  Lienholders_TX            varchar(2000) [note: 'Lienholder/mortgagee information. CDM: lienholders (msfsi_lienholders)']
+  Coverage_ID               guid          [ref: > Coverage.Coverage_ID, note: 'FK → Coverage. CDM: coverage.']
+  Primary_Owner_ID          guid          [note: 'Polymorphic FK → Contact/Account (typically Organization). CDM: primaryowner.']
+  Primary_Owner_Type        varchar(100)  [note: 'CDM: primaryownerType']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+
+  Note: '''
+    🟢 Layer 5 — Specialized Insured Commercial Property
+    CDM Entity: InsuredHomeAsset (repurposed for commercial property)
+    Contains physical property characteristics for commercial buildings
+    Primary owner typically an Organization (ins-claims:Organization)
+  '''
+
+  indexes {
+    Coverage_ID [name: 'IX_CommercialAsset_Coverage']
+    Type_Of_Property_CD [name: 'IX_CommercialAsset_Type']
+    City_NM [name: 'IX_CommercialAsset_City']
+    Postal_Code_CD [name: 'IX_CommercialAsset_PostalCode']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INSURED GENERIC ASSET — Extensible Asset
+// CDM: PropertyandCasualtyDataModel/InsuredGenericAsset
+// ═══════════════════════════════════════════════════════════════
+
+Table InsuredGenericAsset [headercolor: #e1ffe1] {
+  GenericAsset_ID           guid          [pk, not null, note: 'PK — CDM: insuredgenericassetId (msfsi_insuredgenericassetid).']
+  Name_NM                   varchar(100)  [note: 'CDM: name (msfsi_name)']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Asset_Description_DS      varchar(100)  [note: 'CDM: assetdescription (msfsi_assetdescription)']
+  Asset_Type_CD             int           [note: 'Vehicle|Property|Other. CDM: assettype (msfsi_assettype). Constrained.']
+  Description_DS            varchar(100)  [note: 'CDM: description (msfsi_description)']
+  Property_Rating_CD        int           [note: 'CDM: propertyrating (msfsi_propertyrating)']
+  Property_Usage_CD         int           [note: 'CDM: propertyusage (msfsi_propertyusage)']
+  Property_Improvements_DS  varchar(100)  [note: 'CDM: propertyimprovements (msfsi_propertyimprovements)']
+  Postal_Code_CD            varchar(100)  [note: 'CDM: postalcode (msfsi_postalcode)']
+  Lienholders_TX            varchar(2000) [note: 'CDM: lienholders (msfsi_lienholders)']
+  Fair_Market_Value_AM      decimal(19,4) [note: 'CDM: fairmarketvalue (msfsi_fairmarketvalue)']
+  Fair_Market_Value_Base_AM decimal(19,4) [note: 'CDM: fairmarketvalue_Base']
+  Purchase_Amount_AM        decimal(19,4) [note: 'CDM: purchaseamount (msfsi_purchaseamount)']
+  Purchase_Amount_Base_AM   decimal(19,4) [note: 'CDM: purchaseamount_Base']
+  Purchase_Date_DT          datetime      [note: 'CDM: purchasedate (msfsi_purchasedate)']
+  Valid_From_DT             datetime      [note: 'CDM: validfrom (msfsi_validfrom)']
+  Valid_To_DT               datetime      [note: 'CDM: validto (msfsi_validto)']
+  Coverage_ID               guid          [ref: > Coverage.Coverage_ID, note: 'FK → Coverage. CDM: coverage.']
+  Primary_Owner_ID          guid          [note: 'Polymorphic FK. CDM: primaryowner.']
+  Primary_Owner_Type        varchar(100)  [note: 'CDM: primaryownerType']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+  Import_Sequence_NO        int           []
+  Overridden_Created_On_NO  date          []
+
+  Note: '''
+    🟢 Layer 5 — Generic Insured Asset (extensible)
+    CDM Entity: InsuredGenericAsset
+    Can be extended with specialized asset tables
+  '''
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOSS LOCATION — Geospatial
+// ins-claims:LossLocation | owl:Class, geo:Feature
+// ═══════════════════════════════════════════════════════════════
+
+Table LossLocation [headercolor: #e1ffe1] {
+  Location_ID               guid          [pk, not null, note: 'PK — UUID v4 location identifier.']
+  Property_ID               guid          [unique, ref: - Property.Property_ID, note: 'FK → Property (1:1). ins-claims:locatedAt. owl:FunctionalProperty.']
+  Label_NM                  varchar(255)  [note: 'Location display label. rdfs:label.']
+  Street_Address_TX         varchar(255)  [note: 'Street address component.']
+  City_NM                   varchar(100)  [note: 'City component.']
+  State_Province_NM         varchar(100)  [note: 'State/Province component.']
+  Postal_Code_CD            varchar(20)   [note: 'Postal/ZIP code.']
+  Country_NM                varchar(100)  [note: 'Country. ISO 3166-1.']
+  Latitude_NO               decimal(10,7) [note: 'WGS84 latitude. geo:hasGeometry.']
+  Longitude_NO              decimal(10,7) [note: 'WGS84 longitude. geo:hasGeometry.']
+  Geometry_WKT_TX           text          [note: 'Well-Known Text geometry. geo:asWKT (geo:wktLiteral). e.g., POINT(-89.6501 39.7817)']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Geospatial Location
+    OWL: ins-claims:LossLocation a owl:Class, geo:Feature
+    geo:hasGeometry → Geometry (WGS84)
+    Supports GeoSPARQL spatial queries
+    ins-claims:locationOf (inverse) → Property
+  '''
+
+  indexes {
+    Property_ID [unique, name: 'UX_Location_Property']
+    (Latitude_NO, Longitude_NO) [name: 'IX_Location_Coords']
+    Postal_Code_CD [name: 'IX_Location_PostalCode']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PARTY ENTITIES — Persons & Organizations
+// ins-claims:Party, NaturalPerson, Organization
+// CDM: Contact, Account
+// ═══════════════════════════════════════════════════════════════
+
+Table Party [headercolor: #ffe1f5] {
+  Party_ID                  guid          [pk, not null, note: 'PK — UUID v4. Abstract party identifier.']
+  Party_Type_CD             varchar(50)   [not null, note: 'Discriminator: NaturalPerson|Organization. owl:disjointWith enforced.']
+  Party_Name_NM             varchar(255)  [note: 'Display name. rdfs:label (multilingual: @en, @fr, @es).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟣 Layer 3 — Standards & Party Entity
+    OWL: ins-claims:Party a owl:Class
+    Subtypes: NaturalPerson, Organization (owl:disjointWith)
+    CDM equivalents: Contact (person), Account (org)
+    Multilingual labels: @en, @fr, @es
+  '''
+
+  indexes {
+    Party_Type_CD [name: 'IX_Party_Type']
+    Party_Name_NM [name: 'IX_Party_Name']
+  }
+}
+
+Table Contact [headercolor: #ffe1f5] {
+  Contact_ID                guid          [pk, not null, note: 'PK — CDM: Contact.contactId.']
+  Party_ID                  guid          [not null, ref: > Party.Party_ID, note: 'FK → Party (NaturalPerson subtype). ins-claims:NaturalPerson.']
+  First_Name_NM             varchar(100)  [note: 'First name']
+  Last_Name_NM              varchar(100)  [note: 'Last name']
+  Email_TX                  varchar(255)  [note: 'Email address']
+  Phone_NO                  varchar(50)   [note: 'Phone number']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟣 ins-claims:NaturalPerson (owl:disjointWith Organization)
+    CDM Entity: Contact
+    Subtypes: Agent, Adjuster, Claimant
+  '''
+}
+
+Table Account [headercolor: #ffe1f5] {
+  Account_ID                guid          [pk, not null, note: 'PK — CDM: accountId.']
+  Party_ID                  guid          [not null, ref: > Party.Party_ID, note: 'FK → Party (Organization subtype). ins-claims:Organization.']
+  Account_Name_NM           varchar(255)  [note: 'Business name']
+  Profile_Tier_CD           int           [note: 'Profitability: High(1)|Medium(2)|Low(3). CDM: msfsi_profiletier.']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟣 ins-claims:Organization (owl:disjointWith NaturalPerson)
+    CDM Entity: Account
+    Business/customer entity. Producer, Insured Entity.
+  '''
+}
+
+Table PartyRole [headercolor: #e1ffe1] {
+  PartyRole_ID              guid          [pk, not null, note: 'PK — UUID v4. Junction identifier.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:involves (N:M).']
+  Party_ID                  guid          [not null, ref: > Party.Party_ID, note: 'FK → Party. ins-claims:hasParty (N:1).']
+  Role_Type_CD              varchar(50)   [not null, note: 'Role: Producer|Insured|Adjuster|AdditionalInsured|Broker|Claimant. skos:inScheme → PartyRoleTypeScheme. Producer, Broker, and Claimant roles can act as FNOL submitters (ins-claims:submittedBy).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Junction Entity (N-ary pattern)
+    OWL: ins-claims:PartyRole a owl:Class
+    Links Party to Claim with specific role
+    ins-claims:roleType → skos:inScheme (PartyRoleTypeScheme)
+    FNOL Submitter: PartyRole with Role_Type_CD = Producer|Broker|Claimant|Insured
+    can submit FNOLs via ins-claims:submittedBy (FNOL → PartyRole).
+    Agent (CDM) maps to Producer role; Agency (CDM) maps to Broker role.
+  '''
+
+  indexes {
+    (Claim_ID, Party_ID, Role_Type_CD) [unique, name: 'UX_PartyRole']
+    Claim_ID [name: 'IX_PartyRole_Claim']
+    Party_ID [name: 'IX_PartyRole_Party']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DISTRIBUTION CHANNEL — Insurer, Agency, Agent
+// CDM: Insurer, Agency, Agent + Junction Tables
+// ═══════════════════════════════════════════════════════════════
+
+Table Insurer [headercolor: #ffe1f5] {
+  Insurer_ID                guid          [pk, not null, note: 'PK — CDM: insurerId (msfsi_insurerid).']
+  Insurer_Name_NM           varchar(100)  [note: 'CDM: name (msfsi_name)']
+  Account_ID                guid          [ref: > Account.Account_ID, note: 'FK → Account. CDM: accountid.']
+  Insurer_Type_CD           int           [note: 'MGA|Carrier. CDM: insurertype (msfsi_insurertype). Constrained.']
+  Business_Start_Year_NO    int           [note: 'Year started. CDM: businessstartyear (msfsi_businessstartyear).']
+  Parent_Insurer_ID         guid          [ref: > Insurer.Insurer_ID, note: 'Self-FK subsidiary. CDM: parentinsurer.']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+  Import_Sequence_NO        int           []
+  Overridden_Created_On_NO  date          []
+
+  Note: '''
+    🟣 Distribution — Insurance Company
+    CDM Entity: Insurer
+    Supports parent-subsidiary hierarchy
+  '''
+}
+
+Table Agency [headercolor: #ffe1f5] {
+  Agency_ID                 guid          [pk, not null, note: 'PK — CDM: agencyId.']
+  Agency_Name_NM            varchar(100)  [note: 'CDM: name']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '🟣 Distribution — Insurance intermediary (CDM: Agency). Can submit FNOLs on behalf of insured (Broker role). Maps to SUBMITTER node in diagram.'
+}
+
+Table Agent [headercolor: #ffe1f5] {
+  Agent_ID                  guid          [pk, not null, note: 'PK — CDM: agentId.']
+  Agent_Name_NM             varchar(100)  [note: 'CDM: name']
+  Contact_ID                guid          [ref: > Contact.Contact_ID, note: 'FK → Contact (NaturalPerson).']
+  State_Code_CD             int           [not null, default: 0]
+  Status_Code_CD            int           [default: 1]
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '🟣 Distribution — Insurance representative (CDM: Agent). Can submit FNOLs on behalf of insured (Producer role). CDI: intakeChannel = AgentUpload.'
+}
+
+// Junction tables
+Table AgentAgency [headercolor: #f0f0f0] {
+  AgentAgency_ID  guid [pk, not null]
+  Agent_ID        guid [not null, ref: > Agent.Agent_ID]
+  Agency_ID       guid [not null, ref: > Agency.Agency_ID]
+  Created_On_NO   datetime []
+  Modified_On_NO  datetime []
+  Note: '⚪ Junction: Agent ↔ Agency (CDM: AgentAgency)'
+  indexes {
+    (Agent_ID, Agency_ID) [unique, name: 'UX_AgentAgency']
+  }
+}
+
+Table AgentInsurer [headercolor: #f0f0f0] {
+  AgentInsurer_ID guid [pk, not null]
+  Agent_ID        guid [not null, ref: > Agent.Agent_ID]
+  Insurer_ID      guid [not null, ref: > Insurer.Insurer_ID]
+  Created_On_NO   datetime []
+  Modified_On_NO  datetime []
+  Note: '⚪ Junction: Agent ↔ Insurer (CDM: AgentInsurer)'
+  indexes {
+    (Agent_ID, Insurer_ID) [unique, name: 'UX_AgentInsurer']
+  }
+}
+
+Table InsurerAgency [headercolor: #f0f0f0] {
+  InsurerAgency_ID guid [pk, not null]
+  Insurer_ID       guid [not null, ref: > Insurer.Insurer_ID]
+  Agency_ID        guid [not null, ref: > Agency.Agency_ID]
+  Created_On_NO    datetime []
+  Modified_On_NO   datetime []
+  Note: '⚪ Junction: Insurer ↔ Agency (CDM: InsurerAgency)'
+  indexes {
+    (Insurer_ID, Agency_ID) [unique, name: 'UX_InsurerAgency']
+  }
+}
+
+Table PolicyAgency [headercolor: #f0f0f0] {
+  PolicyAgency_ID guid [pk, not null]
+  Policy_ID       guid [not null, ref: > Policy.Policy_ID]
+  Agency_ID       guid [not null, ref: > Agency.Agency_ID]
+  Created_On_NO   datetime []
+  Modified_On_NO  datetime []
+  Note: '⚪ Junction: Policy ↔ Agency (CDM: PolicyAgency)'
+  indexes {
+    (Policy_ID, Agency_ID) [unique, name: 'UX_PolicyAgency']
+  }
+}
+
+Table PolicyAgent [headercolor: #f0f0f0] {
+  PolicyAgent_ID guid [pk, not null]
+  Policy_ID      guid [not null, ref: > Policy.Policy_ID]
+  Agent_ID       guid [not null, ref: > Agent.Agent_ID]
+  Created_On_NO  datetime []
+  Modified_On_NO datetime []
+  Note: '⚪ Junction: Policy ↔ Agent (CDM: PolicyAgent)'
+  indexes {
+    (Policy_ID, Agent_ID) [unique, name: 'UX_PolicyAgent']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// FINANCIAL — Payment, Reserve
+// ins-claims:Payment, ins-claims:Reserve
+// CDM: Payment, PaymentParty
+// ═══════════════════════════════════════════════════════════════
+
+Table Payment [headercolor: #e1ffe1] {
+  Payment_ID                guid          [pk, not null, note: 'PK — CDM: paymentId (msfsi_paymentid).']
+  Payment_Name_NM           varchar(100)  [note: 'CDM: name (msfsi_name)']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+  Amount_AM                 decimal(19,4) [not null, note: 'Total payment amount. CDM: amount (msfsi_amount). SHACL: > 0.']
+  Amount_Base_AM            decimal(19,4) [note: 'Amount in base currency. CDM: amount_Base (msfsi_amount_base).']
+  Payment_Date_NO           datetime      [note: 'Payment date. CDM: date (msfsi_date).']
+  Event_ID                  guid          [note: 'Polymorphic event FK. CDM: event. Claim or Policy reference.']
+  Event_Type_CD             varchar(100)  [note: 'Event type: Claim|Policy. CDM: eventType.']
+  Claim_ID                  guid          [ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:hasPayment (1:N).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+  Timezone_Rule_Version_NO  int           [note: 'CDM: timeZoneRuleVersionNumber']
+  UTC_Conversion_TZ_Code_NO int           [note: 'CDM: UTCConversionTimeZoneCode']
+
+  Note: '''
+    🟢 Layer 5 — Settlement Payment for Commercial Property Claim
+    OWL: ins-claims:Payment a owl:Class (owl:disjointWith Reserve)
+    CDM Entity: Payment
+    SHACL: PaymentAmountShape — amount > 0, paidTo required
+    ISO 20022 payment format
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Payment_Claim']
+    Payment_Date_NO [name: 'IX_Payment_Date']
+    Event_Type_CD [name: 'IX_Payment_EventType']
+  }
+}
+
+Table PaymentParty [headercolor: #e1ffe1] {
+  PaymentParty_ID           guid          [pk, not null, note: 'PK — CDM: paymentpartyId.']
+  Payment_ID                guid          [not null, ref: > Payment.Payment_ID, note: 'FK → Payment.']
+  Party_ID                  guid          [not null, ref: > Party.Party_ID, note: 'FK → Party. ins-claims:paidTo.']
+  Role_Type_CD              varchar(50)   [note: 'Payer|Payee role in transaction.']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Junction — Payment participants
+    CDM Entity: PaymentParty
+    ins-claims:paidTo → Party (1:1)
+  '''
+
+  indexes {
+    (Payment_ID, Party_ID) [unique, name: 'UX_PaymentParty']
+  }
+}
+
+Table Reserve [headercolor: #e1ffe1] {
+  Reserve_ID                guid          [pk, not null, note: 'PK — UUID v4 reserve identifier.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:hasReserve (1:N).']
+  Reserve_Type_CD           varchar(50)   [not null, note: 'Type: CaseReserve|IBNR|Expense|Legal. skos:ConceptScheme.']
+  Reserve_Amount_AM         decimal(19,4) [not null, note: 'Reserve amount. ins-claims:reserveAmount. SHACL: > 0.']
+  Currency_CD               varchar(3)    [note: 'ISO 4217 currency code.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Financial Reserve
+    OWL: ins-claims:Reserve a owl:Class (owl:disjointWith Payment)
+    SHACL: ReserveAmountShape — amount > 0
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Reserve_Claim']
+    Reserve_Type_CD [name: 'IX_Reserve_Type']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOCUMENT — Source Documents & Ingestion (Layer 2)
+// ins-claims:ClaimDocument | owl:Class, prov:Entity
+// CDM: PropertyandCasualtyDataModel/Document
+// ═══════════════════════════════════════════════════════════════
+
+Table ClaimDocument [headercolor: #d4e8ff] {
+  Document_ID               guid          [pk, not null, note: 'PK — CDM: documentId (msfsi_documentid).']
+  Document_Name_NM          varchar(100)  [note: 'CDM: name (msfsi_name)']
+  State_Code_CD             int           [not null, default: 0, note: 'CDM: statecode']
+  Status_Code_CD            int           [default: 1, note: 'CDM: statuscode']
+  Category_CD               int           [note: 'Document category grouping. CDM: category (msfsi_category). Constrained.']
+  Document_Type_CD          int           [note: 'Type: FNOL|Estimate|Photo|PoliceReport|RepairInvoice. CDM: type (msfsi_type). skos:ConceptScheme.']
+  Description_DS            varchar(100)  [note: 'Document description. CDM: description (msfsi_description).']
+  Delivery_Method_CD        int           [note: 'Delivery: Email|Fax|Portal|Mail. CDM: deliverymethod (msfsi_deliverymethod).']
+  Document_URI_TX           varchar(100)  [note: 'Document URI/path. CDM: documenturi (msfsi_documenturi).']
+
+  // ── Sender/Recipient ──
+  Sent_By_ID                guid          [note: 'Sender entity. CDM: sentby. Polymorphic FK → Contact/Account. ins-claims:sentBy → Party. For FNOL documents, this is the claim submitter (Insured, Producer/Agent, Broker/Agency).']
+  Sent_By_Type              varchar(100)  [note: 'Sender entity type: Contact|Account. CDM: sentbyType. Contact = NaturalPerson (Agent), Account = Organization (Agency).']
+  Sent_To_ID                guid          [note: 'Recipient entity. CDM: sentto. Polymorphic FK.']
+  Sent_To_Type              varchar(100)  [note: 'CDM: senttoType']
+
+  // ── Dates ──
+  Sent_Date_DT              datetime      [note: 'CDM: sentdate (msfsi_sentdate)']
+  Received_Date_DT          datetime      [note: 'CDM: receiveddate (msfsi_receiveddate)']
+  Valid_From_DT             datetime      [note: 'CDM: validfrom (msfsi_validfrom)']
+  Valid_To_DT               datetime      [note: 'CDM: validto (msfsi_validto)']
+
+  // ── ML Extraction (Layer 4) ──
+  Extraction_Confidence_PC  decimal(5,2)  [note: 'ML confidence score [0.00–100.00]. ins-claims:confidenceScore. SHACL: ConfidenceScoreShape. Triggers HITL if low.']
+
+  // ── FK ──
+  Claim_ID                  guid          [ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:hasDocument (1:N).']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      [note: 'CDM: createdon']
+  Modified_On_NO            datetime      [note: 'CDM: modifiedon']
+  Import_Sequence_NO        int           [note: 'CDM: importSequenceNumber']
+  Overridden_Created_On_NO  date          [note: 'CDM: overriddenCreatedOn']
+  Timezone_Rule_Version_NO  int           [note: 'CDM: timeZoneRuleVersionNumber']
+  UTC_Conversion_TZ_Code_NO int           [note: 'CDM: UTCConversionTimeZoneCode']
+
+  Note: '''
+    🔵 Layer 2 — Ingestion & Documents
+    OWL: ins-claims:ClaimDocument a owl:Class, prov:Entity
+    CDM Entity: Document
+    prov:wasGeneratedBy → extraction process
+    SHACL: ConfidenceScoreShape [0.00, 100.00]
+    FNOL Document: Document_Type_CD = FNOL, Sent_By_ID = submitter Party.
+    ins-claims:sentBy → Party (who sent the document).
+    ins-claims:producesDocument (inverse) — FNOL produces this document.
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Document_Claim']
+    Document_Type_CD [name: 'IX_Document_Type']
+    Sent_Date_DT [name: 'IX_Document_SentDate']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INSPECTION & ESTIMATE — Property Inspection
+// ins-claims:Inspection, ins-claims:Estimate
+// ═══════════════════════════════════════════════════════════════
+
+Table Inspection [headercolor: #e1ffe1] {
+  Inspection_ID             guid          [pk, not null, note: 'PK — UUID v4 inspection identifier.']
+  Property_ID               guid          [not null, ref: > Property.Property_ID, note: 'FK → Property. ins-claims:hasInspection (0:N).']
+  Performed_By_Party_ID     guid          [not null, ref: > Party.Party_ID, note: 'FK → Party/Adjuster. ins-claims:performedBy (1:1).']
+  Inspection_Date_NO        datetime      [note: 'Date inspection performed.']
+  Inspection_Notes_TX       text          [note: 'Inspection notes and findings.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Property Inspection Record
+    OWL: ins-claims:Inspection a owl:Class
+    ins-claims:performedBy → Party (adjuster)
+    ins-claims:hasEstimate → Estimate (1:N)
+  '''
+
+  indexes {
+    Property_ID [name: 'IX_Inspection_Property']
+    Performed_By_Party_ID [name: 'IX_Inspection_Adjuster']
+  }
+}
+
+Table Estimate [headercolor: #e1ffe1] {
+  Estimate_ID               guid          [pk, not null, note: 'PK — UUID v4 estimate identifier.']
+  Inspection_ID             guid          [not null, ref: > Inspection.Inspection_ID, note: 'FK → Inspection. ins-claims:hasEstimate (1:N).']
+  Prepared_By_Party_ID      guid          [ref: > Party.Party_ID, note: 'FK → Party/Contractor. ins-claims:preparedBy (1:1).']
+  Estimate_Amount_AM        decimal(19,4) [note: 'Estimated repair/replacement cost.']
+  Estimate_Date_NO          datetime      [note: 'Date estimate prepared.']
+  Description_DS            varchar(500)  [note: 'Estimate description.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Repair/Replacement Estimate
+    OWL: ins-claims:Estimate a owl:Class
+    Prepared by Contractor (Organization subtype)
+  '''
+
+  indexes {
+    Inspection_ID [name: 'IX_Estimate_Inspection']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LEGAL & RECOVERY — Litigation, Subrogation
+// ins-claims:Litigation, ins-claims:Subrogation
+// ═══════════════════════════════════════════════════════════════
+
+Table Litigation [headercolor: #e1ffe1] {
+  Litigation_ID             guid          [pk, not null, note: 'PK — UUID v4 litigation identifier.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:hasLitigation (0:1).']
+  Litigation_Status_CD      varchar(50)   [note: 'Status of legal action.']
+  Filing_Date_NO            datetime      [note: 'Date action filed.']
+  Description_TX            text          [note: 'Legal action details.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Legal Action Tracking
+    OWL: ins-claims:Litigation a owl:Class
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Litigation_Claim']
+  }
+}
+
+Table Subrogation [headercolor: #e1ffe1] {
+  Subrogation_ID            guid          [pk, not null, note: 'PK — UUID v4 subrogation identifier.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. ins-claims:hasSubrogation (0:N).']
+  Against_Party_ID          guid          [ref: > Party.Party_ID, note: 'FK → Party. Third party responsible.']
+  Recovery_Amount_AM        decimal(19,4) [note: 'Recovery amount sought.']
+  Subrogation_Status_CD     varchar(50)   [note: 'Status of recovery action.']
+  Description_TX            text          [note: 'Subrogation details.']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    🟢 Layer 5 — Recovery from Third Party
+    OWL: ins-claims:Subrogation a owl:Class
+    ins-claims:against → Party
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_Subrogation_Claim']
+    Against_Party_ID [name: 'IX_Subrogation_Against']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VERSIONING & AUDIT — System Metadata (Layer 1)
+// CDM: ClaimRevision, PolicyTransaction
+// ═══════════════════════════════════════════════════════════════
+
+Table ClaimRevision [headercolor: #f0f0f0] {
+  Revision_ID               guid          [pk, not null, note: 'PK — CDM: claimrevisionId.']
+  Claim_ID                  guid          [not null, ref: > Claim.Claim_ID, note: 'FK → Claim. prov:wasRevisionOf.']
+  Revision_Number_NO        int           [note: 'Sequential revision number.']
+  Revision_Description_DS   varchar(500)  [note: 'Description of changes.']
+  Revised_By_Party_ID       guid          [ref: > Party.Party_ID, note: 'Who made the revision.']
+  Revision_Date_NO          datetime      [note: 'When revision was made.']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    ⚪ Layer 1 — System/Audit
+    CDM Entity: ClaimRevision
+    prov:wasRevisionOf — temporal versioning
+    Captures updates to claim incident
+  '''
+
+  indexes {
+    Claim_ID [name: 'IX_ClaimRevision_Claim']
+    Revision_Date_NO [name: 'IX_ClaimRevision_Date']
+  }
+}
+
+Table PolicyTransaction [headercolor: #f0f0f0] {
+  Transaction_ID            guid          [pk, not null, note: 'PK — CDM: policytransactionId.']
+  Policy_ID                 guid          [not null, ref: > Policy.Policy_ID, note: 'FK → Policy.']
+  Transaction_Type_CD       varchar(50)   [note: 'Transaction type: NewBusiness|Endorsement|Renewal|Cancellation.']
+  Transaction_Date_NO       datetime      [note: 'Transaction date.']
+  Description_DS            varchar(500)  [note: 'Transaction description.']
+  Created_On_NO             datetime      []
+  Modified_On_NO            datetime      []
+
+  Note: '''
+    ⚪ Layer 1 — System/Audit
+    CDM Entity: PolicyTransaction
+    Each transaction (amendment) of the Policy
+  '''
+
+  indexes {
+    Policy_ID [name: 'IX_PolicyTransaction_Policy']
+    Transaction_Date_NO [name: 'IX_PolicyTransaction_Date']
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// REFERENCE DATA — Catalogs & Code Schemes (Layer 3)
+// ═══════════════════════════════════════════════════════════════
+
+Table Country [headercolor: #fff0cc] {
+  Country_ID    guid        [pk, not null, note: 'CDM: Country']
+  Country_Name_NM varchar(100) [note: 'Country name. ISO 3166-1.']
+  Country_Code_CD varchar(3) [unique, note: 'ISO 3166-1 alpha-3 code.']
+  Created_On_NO datetime    []
+  Modified_On_NO datetime   []
+  Note: '🟡 Reference — Country (CDM: Country)'
+}
+
+Table StateProvince [headercolor: #fff0cc] {
+  StateProvince_ID guid     [pk, not null, note: 'CDM: StateProvince']
+  State_Name_NM    varchar(100) [note: 'State/Province name.']
+  State_Code_CD    varchar(10) [note: 'State/Province code.']
+  Country_ID       guid     [ref: > Country.Country_ID, note: 'FK → Country.']
+  Created_On_NO    datetime []
+  Modified_On_NO   datetime []
+  Note: '🟡 Reference — State/Province (CDM: StateProvince)'
+}
+
+Table AuthorizedJurisdiction [headercolor: #fff0cc] {
+  Jurisdiction_ID  guid     [pk, not null, note: 'CDM: AuthorizedJurisdiction']
+  Insurer_ID       guid     [ref: > Insurer.Insurer_ID, note: 'FK → Insurer']
+  Country_ID       guid     [ref: > Country.Country_ID, note: 'FK → Country']
+  State_ID         guid     [ref: > StateProvince.StateProvince_ID, note: 'FK → State']
+  Is_Authorized    boolean  [note: 'Whether business is authorized in this jurisdiction.']
+  Created_On_NO    datetime []
+  Modified_On_NO   datetime []
+  Note: '🟡 Reference — Business authorization jurisdiction (CDM: AuthorizedJurisdiction)'
+}
+
+Table CoverageCatalog [headercolor: #fff0cc] {
+  CoverageCatalog_ID guid   [pk, not null]
+  Name_NM            varchar(100) []
+  Description_DS     varchar(500) []
+  Created_On_NO      datetime []
+  Modified_On_NO     datetime []
+  Note: '🟡 Catalog — Coverage inventory (CDM: CoverageCatalog)'
+}
+
+Table CauseOfLossCatalog [headercolor: #fff0cc] {
+  CauseOfLossCatalog_ID guid [pk, not null]
+  Name_NM              varchar(100) []
+  Description_DS       varchar(500) []
+  Created_On_NO        datetime []
+  Modified_On_NO       datetime []
+  Note: '🟡 Catalog — Cause of Loss inventory (CDM: CauseOfLossCatalog)'
+}
+
+Table LOBCatalog [headercolor: #fff0cc] {
+  LOBCatalog_ID    guid     [pk, not null]
+  Name_NM          varchar(100) []
+  Description_DS   varchar(500) []
+  Created_On_NO    datetime []
+  Modified_On_NO   datetime []
+  Note: '🟡 Catalog — LOB inventory (CDM: LOBCatalog)'
+}
+
+Table ExclusionInclusionCatalog [headercolor: #fff0cc] {
+  ExclInclCatalog_ID guid   [pk, not null]
+  Name_NM            varchar(100) []
+  Description_DS     varchar(500) []
+  Type_CD            varchar(20)  [note: 'Exclusion|Inclusion']
+  Created_On_NO      datetime []
+  Modified_On_NO     datetime []
+  Note: '🟡 Catalog — Exclusion/Inclusion inventory (CDM: ExclusionInclusionCatalog)'
+}
+
+Table ProfessionalLicense [headercolor: #fff0cc] {
+  License_ID       guid     [pk, not null]
+  Agent_ID         guid     [ref: > Agent.Agent_ID, note: 'FK → Agent']
+  License_Number_NO varchar(100) [note: 'License number.']
+  License_Type_CD  varchar(50)  [note: 'License type.']
+  Issuing_State_ID guid     [ref: > StateProvince.StateProvince_ID, note: 'FK → Issuing state.']
+  Valid_From_DT    datetime [note: 'License valid from.']
+  Valid_To_DT      datetime [note: 'License expiry.']
+  Created_On_NO    datetime []
+  Modified_On_NO   datetime []
+  Note: '🟡 Reference — Insurance professional license (CDM: ProfessionalLicense)'
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CLAIM STATUS SCHEME — SKOS Concept Scheme
+// ins-claims:ClaimStatusScheme
+// Ordered lifecycle: Draft → Submitted → UnderReview → Approved/Denied → Closed → Reopened
+// ═══════════════════════════════════════════════════════════════
+
+Enum ClaimStatusScheme {
+  DRAFT        [note: 'Initial state before submission. skos:notation = DRAFT']
+  SUBMITTED    [note: 'Submitted for review. skos:broader = DRAFT']
+  UNDER_REVIEW [note: 'Active adjuster review. skos:broader = SUBMITTED']
+  APPROVED     [note: 'Approved for payment. skos:broader = UNDER_REVIEW']
+  DENIED       [note: 'Denied. skos:broader = UNDER_REVIEW, skos:related = APPROVED']
+  CLOSED       [note: 'Finalized. skos:broader = APPROVED']
+  REOPENED     [note: 'Previously closed, reopened. skos:broader = CLOSED']
+}
+
+Enum PartyRoleType {
+  PRODUCER           [note: 'Insurance producer/broker. Can submit FNOLs on behalf of insured. CDM Agent maps to this role.']
+  INSURED            [note: 'Policyholder. Can submit FNOLs directly.']
+  ADJUSTER           [note: 'Claims handler/examiner']
+  ADDITIONAL_INSURED [note: 'Additional insured party']
+  BROKER             [note: 'Insurance broker. Can submit FNOLs on behalf of insured. CDM Agency maps to this role.']
+  CLAIMANT           [note: 'Person filing the claim. Can submit FNOLs directly.']
+}
+
+Enum ReserveType {
+  CASE_RESERVE [note: 'Case-specific reserve']
+  IBNR         [note: 'Incurred But Not Reported']
+  EXPENSE      [note: 'Expense reserve']
+  LEGAL        [note: 'Legal reserve']
+}
+
+Enum DocumentType {
+  FNOL           [note: 'First Notice of Loss']
+  ESTIMATE       [note: 'Repair/damage estimate']
+  PHOTO          [note: 'Photographic evidence']
+  POLICE_REPORT  [note: 'Police report']
+  REPAIR_INVOICE [note: 'Repair invoice']
+}
+
+Enum PropertyType {
+  COMMERCIAL   [note: 'Commercial property (office, retail)']
+  INDUSTRIAL   [note: 'Industrial property (warehouse, factory)']
+  RETAIL       [note: 'Retail property (storefront, shopping center)']
+  OFFICE       [note: 'Office building']
+  WAREHOUSE    [note: 'Warehouse / distribution center']
+  MIXED_USE    [note: 'Mixed-use commercial property']
+}
+
+Enum ConstructionType {
+  FRAME    [note: 'Wood frame construction']
+  MASONRY  [note: 'Masonry construction']
+  STEEL    [note: 'Steel frame construction']
+  CONCRETE [note: 'Concrete construction']
+  MIXED    [note: 'Mixed construction types']
+}

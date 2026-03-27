@@ -1,0 +1,937 @@
+// ============================================================
+// CONCEPTUAL DATA MODEL - Commercial Property Insurance Claims
+// ============================================================
+// Based on: Microsoft Common Data Model (CDM) for P&C Insurance
+// Aligned with: ins-claims Ontology (Claims_Ontology.ttl)
+// Process Type: Commercial Property Claims
+// Standards: ISO 20022, ACORD, W3C PROV-O, OWL 2 DL, SKOS, GeoSPARQL
+// Version: 1.2.0 | Date: 2026-02-09
+// Reference: https://learn.microsoft.com/en-us/common-data-model/schema/core/industrycommon/financialservices/propertyandcasualtydatamodel/overview
+// ============================================================
+
+// ─────────────────────────────────────────────────────────────
+// PROJECT METADATA
+// ─────────────────────────────────────────────────────────────
+Project PropertyAndCasualtyInsurance {
+  database_type: 'Conceptual'
+  Note: '''
+    # Commercial Property Insurance Claims - Conceptual Model
+
+    ## Purpose
+    Semantic representation of commercial property insurance claims lifecycle
+    aligned with Microsoft CDM for Financial Services and the ins-claims ontology.
+
+    ## Process Type
+    **Commercial Property Claims** — covers office buildings, warehouses,
+    retail spaces, industrial facilities, and other business-owned properties.
+
+    ## Standards Compliance
+    - **Microsoft CDM**: Property and Casualty Data Model entities
+    - **W3C**: PROV-O, OWL 2 DL, SKOS, SHACL
+    - **Insurance**: ISO 20022, ACORD, NAIC, Solvency II
+    - **Geospatial**: GeoSPARQL, WGS84, ISO 19115
+    - **Data Quality**: FAIR Principles, Dublin Core
+
+    ## Ontology Layers
+    | Layer | Description | Prefix/Convention |
+    |-------|-------------|-------------------|
+    | L1 | Backend Metadata | System_, _NO, _CD suffixes |
+    | L2 | Ingestion Metadata | Email_ prefix, document tracking |
+    | L3 | Ground Truth | ISO_, ACORD_, SHACL_ prefixes |
+    | L4 | Extracted Data | Extracted prefix, confidence scores |
+    | L5 | Pre-Claim Business | Canonical entities, no prefix |
+
+    ## Naming Conventions
+    - **_ID** = Identifiers (UUID v4, immutable)
+    - **_CD** = Codes (skos:Concept, controlled vocabulary)
+    - **_NM** = Names (max 255 chars, indexed)
+    - **_AM** = Amounts (decimal 19,4 with ISO 4217 currency)
+    - **_PC** = Percentages (0.00–100.00)
+    - **_NO** = Numbers (dates ISO 8601, counts, durations)
+    - **_DS** = Descriptions (max 500 chars)
+    - **_TX** = Text (unlimited, rdf:JSON for structured)
+
+    ## Color Coding (Ontology Layers)
+    - 🟢 Light Green = Layer 5: Validated Business Entities
+    - 🔵 Light Blue = Layer 2: Ingestion & Documents
+    - 🟠 Peach = Layer 4: ML Extracted Entities
+    - 🟣 Pink = Layer 3: Standards & Code Schemes / Party
+    - ⚪ Gray = Layer 1: System, Audit, Quality
+    - 🔴 Red = Industry Standards (ISO, ACORD)
+    - 🟡 Yellow = Enumerated Types/Choices
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: CLAIMS MANAGEMENT (Layer 5 - Canonical)
+// owl:Class, prov:Entity — Core Commercial Property Claims Lifecycle
+// ═════════════════════════════════════════════════════════════
+
+Table Claim [headercolor: #e1ffe1] {
+  // ins-claims:Claim | owl:Class, prov:Entity
+  // CDM: PropertyandCasualtyDataModel/Claim
+  // Canonical commercial property claim record post-validation
+  // URI: /claims/{uuid}
+  Claim_ID            guid     [pk, note: 'UUID v4 — Primary key (CDM: claimId)']
+  Claim_Number_NO     varchar  [unique, note: 'Source system claim number (CDM: claimnumber)']
+  Claim_Name_NM       varchar  [note: 'Human-readable claim name (CDM: name)']
+  Claim_Type_CD       int      [note: 'Type: Accident|Disaster|Injury|Loss (CDM: claimtype)']
+  Claim_Status_CD     int      [note: 'Status lifecycle code (CDM: statecode) — skos:ConceptScheme']
+  Status_Reason_CD    int      [note: 'Detailed status reason (CDM: statuscode)']
+  Resolved_State_CD   int      [note: 'Resolved: Withdrawn|Approved|Rejected (CDM: resolvedstate)']
+  Description_DS      varchar  [note: 'Claim description (CDM: description)']
+  Guideline_TX        text     [note: 'Admin guidelines through claims process (CDM: claimguideline)']
+  Reporting_Channel_CD int     [note: 'Channel: Phone(1)|Website(2)|VirtualAgent(3)|Mobile(4)|Agent(5). CDM: reportingchannel. skos:inScheme → ReportingChannelScheme. Agent(5) covers Producers, Agents, Brokers, and Agencies submitting FNOLs on behalf of insured.']
+  Rejection_Reason_DS varchar  [note: 'Reason for claim rejection (CDM: rejectionreason)']
+
+  // ── Financial Amounts (Layer 5) — aligned with Logical Model ──
+  Amount_Requested_AM decimal  [note: 'Amount requested by claimant. CDM: amountrequested. ins-claims:claimAmount.']
+  Amount_Adjuster_Submitted_AM decimal [note: 'Adjuster inspection amount. CDM: amountadjustersubmitted.']
+  Amount_Paid_AM      decimal  [note: 'Total amount paid on claim. CDM: amountpaid.']
+
+  // ── Dates (Layer 5) ──
+  Date_Of_Loss_DT     datetime [note: 'Date loss occurred (CDM: dateofloss). ISO 8601. SHACL: ≤ FNOL date.']
+  First_Notice_Of_Loss_Date_DT datetime [note: 'FNOL date (CDM: firstnoticeoflossdate). ins-claims:reportedDate.']
+  Assessment_Date_DT  datetime [note: 'Adjuster assessment date (CDM: assessmentdate).']
+  Resolved_Date_DT    datetime [note: 'Resolution date (CDM: resolveddate).']
+
+  // ── Foreign Keys ──
+  Policy_ID           guid     [ref: > Policy.Policy_ID, note: 'FK → Policy (1:1, owl:FunctionalProperty). ins-claims:hasPolicy.']
+  Cause_Of_Loss_ID    guid     [ref: > CauseOfLoss.CauseOfLoss_ID, note: 'FK → CauseOfLoss. skos:inScheme → CauseOfLossScheme.']
+  Coverage_ID         guid     [ref: > Coverage.Coverage_ID, note: 'FK → Coverage. Reference coverage on claim.']
+  Assigned_To_Party_ID guid    [ref: > Party.Party_ID, note: 'FK → Party (adjuster). ins-claims:assignedTo (1:1).']
+  Submitter_Party_Role_ID guid [ref: > PartyRole.PartyRole_ID, note: 'FK → PartyRole (claim submitter). ins-claims:submittedBy via FNOL. The PartyRole that submitted the FNOL (Insured, Producer, Agent, Broker, or Agency). Nullable — set when FNOL is submitted by a known party.']
+
+  // ── Audit / System Metadata (Layer 1) ──
+  Created_On_NO       datetime [note: 'Record creation timestamp (CDM: createdon). dcterms:created.']
+  Modified_On_NO      datetime [note: 'Last modification timestamp (CDM: modifiedon). dcterms:modified.']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class, prov:Entity | Canonical commercial property claim record
+    CDM Entity: Claim
+    SHACL: ClaimShape (sh:NodeShape)
+    Must have: 1 Policy, 1+ Property, 1 Loss, claimAmount > 0
+    Process: Commercial Property Claims
+    FNOL Submission: ins-claims:wasGeneratedByFNOL → FNOL
+    Submitter: Insured | Producer | Agent | Broker | Agency (via PartyRole)
+    Reporting_Channel_CD includes Agent(5) for producer/agent/broker submissions
+  '''
+}
+
+Table Loss [headercolor: #e1ffe1] {
+  // ins-claims:Loss | owl:Class, prov:Entity
+  // Loss event affecting commercial property: date, time, description
+  // dcterms:date, dcterms:description
+  Loss_ID             guid     [pk, note: 'UUID v4 — Loss event identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (1:1 Functional, ins-claims:hasLoss)']
+  Loss_Date_DT        datetime [note: 'Loss occurrence date/time. ins-claims:lossDate. ISO 8601. SHACL: ≤ reportedDate.']
+  Loss_Description_DS text     [note: 'Detailed description of loss event (ins-claims:lossDescription)']
+  Cause_Of_Loss_ID    guid     [ref: > CauseOfLoss.CauseOfLoss_ID, note: 'FK → CauseOfLoss (ins-claims:causeOfLoss / skos:inScheme)']
+  Location_ID         guid     [ref: > LossLocation.Location_ID, note: 'FK → LossLocation (geo:hasLocation, 1:1)']
+  Attributed_To_Party_ID guid  [ref: > Party.Party_ID, note: 'FK → Party (prov:wasAttributedTo — who reported/caused)']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO       datetime [note: 'Record creation timestamp (CDM: createdon)']
+  Modified_On_NO      datetime [note: 'Last modification timestamp (CDM: modifiedon)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class, prov:Entity | Commercial property loss event
+    prov:wasAttributedTo → Party (who reported/caused)
+    geo:hasLocation → LossLocation
+  '''
+}
+
+Table CauseOfLoss [headercolor: #ffcccc] {
+  // iso20022:CauseOfLossScheme | skos:ConceptScheme
+  // CDM: PropertyandCasualtyDataModel/CauseOfLoss
+  // Standard cause of loss codes for commercial property — external vocabulary
+  CauseOfLoss_ID      guid     [pk, note: 'UUID v4 — Cause of loss identifier (CDM: causeoflossId)']
+  Name_NM             varchar  [note: 'Cause of loss name (CDM: name)']
+  CauseOfLoss_LOB_ID  guid     [note: 'FK → CauseOfLossLOB perils reference (CDM: causeoflosslob)']
+
+  Note: '''
+    🔴 Industry Standard — ISO 20022 / ACORD
+    skos:ConceptScheme — Standard cause of loss codes
+    CDM Entity: CauseOfLoss
+    Commercial property perils: Fire|Wind|Water|Theft|Liability|Earthquake|Flood|Equipment Breakdown
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: POLICY & PRODUCT (Layer 5 - Canonical)
+// Commercial property insurance contract providing coverage
+// ═════════════════════════════════════════════════════════════
+
+Table Policy [headercolor: #e1ffe1] {
+  // ins-claims:Policy | owl:Class
+  // CDM: PropertyandCasualtyDataModel/Policy
+  // Commercial property insurance contract agreement
+  Policy_ID           guid     [pk, note: 'UUID v4 — Policy identifier (CDM: policyId)']
+  Policy_Number_NO    varchar  [unique, note: 'Source system policy number (CDM: policynumber)']
+  Policy_Name_NM      varchar  [note: 'Policy display name (CDM: name)']
+  Policy_Type_CD      int      [note: 'Policy type code (CDM: policytype)']
+  Policy_Status_CD    int      [note: 'Status: New|Renewed|Expired (CDM: policystatus)']
+  Insurer_ID          guid     [ref: > Insurer.Insurer_ID, note: 'FK → Insurer (CDM: insurer)']
+  Product_ID          guid     [ref: > PolicyProduct.Product_ID, note: 'FK → PolicyProduct (CDM: policyproduct)']
+  Parent_Policy_ID    guid     [ref: > Policy.Policy_ID, note: 'Self-ref for amendments/collective (CDM: parentpolicy)']
+  Premium_Frequency_CD int     [note: 'Monthly|Quarterly|Semiannual|Annual (CDM: premiumfrequency)']
+  Cancellation_Type_CD int     [note: 'Cancellation reason code (CDM: cancellationtype)']
+  Cancellation_Reason_DS varchar [note: 'Cancellation reason text (CDM: cancellationreason)']
+  Quote_Number_NO     varchar  [note: 'Initial quote number (CDM: quotenumber)']
+  Quote_Revision_NO   varchar  [note: 'Quote revision number (CDM: quoterevisionnumber)']
+  Amendment_Number_NO varchar  [note: 'Amendment version number (CDM: amendmentnumber)']
+  Revision_Number_NO  varchar  [note: 'Policy revision number (CDM: revisionnumber)']
+
+  // ── Dates — aligned with Logical Model ──
+  Effective_Date_NO   datetime [note: 'Policy effective date (CDM: effectivedate)']
+  Expiration_Date_NO  datetime [note: 'Policy expiration date (CDM: expirationdate)']
+
+  // ── Audit (Layer 1) ──
+  Created_On_NO       datetime [note: 'Record creation timestamp (CDM: createdon)']
+  Modified_On_NO      datetime [note: 'Last modification timestamp (CDM: modifiedon)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Commercial property insurance policy contract
+    CDM Entity: Policy
+    ins-claims:policyFor (inverse) → Claim
+    Supports parent-child for amendments & collective policies
+  '''
+}
+
+Table PolicyProduct [headercolor: #ffcccc] {
+  // ins-claims:Product | owl:Class
+  // CDM: PropertyandCasualtyDataModel/PolicyProduct
+  // Insurance product offering
+  Product_ID          guid     [pk, note: 'UUID v4 — Product identifier (CDM: policyproductId)']
+  Product_Name_NM     varchar  [note: 'Product display name']
+
+  Note: '''
+    🔴 Industry Standard — ACORD Product Type
+    acord:ProductCoverage → Coverage
+    CDM Entity: PolicyProduct
+    A product is comprised of one or more Lines of Business
+  '''
+}
+
+Table LOB [headercolor: #ffcccc] {
+  // Line of Business definition
+  // CDM: PropertyandCasualtyDataModel/LOB
+  LOB_ID              guid     [pk, note: 'UUID v4 — LOB identifier']
+  LOB_Name_NM         varchar  [note: 'Line of Business name']
+
+  Note: '''
+    🔴 Industry Standard — ACORD LOB
+    CDM Entity: LOB
+    Coverages, exclusions, inclusions, cause of loss, details
+    One or more LOBs comprise a product
+  '''
+}
+
+Table PolicyProductLOB [headercolor: #ffcccc] {
+  // CDM: PropertyandCasualtyDataModel/PolicyProductLOB
+  // Junction: Product ↔ LOB (M:N)
+  ProductLOB_ID       guid     [pk, note: 'UUID v4 — Junction identifier']
+  Product_ID          guid     [ref: > PolicyProduct.Product_ID, note: 'FK → PolicyProduct']
+  LOB_ID              guid     [ref: > LOB.LOB_ID, note: 'FK → LOB']
+
+  Note: '''
+    🔴 Junction — Product to Line of Business
+    CDM Entity: PolicyProductLOB
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: COVERAGE & LIMITS (Layer 5 - Canonical)
+// Protection provided under Commercial Property Insurance Policy
+// ═════════════════════════════════════════════════════════════
+
+Table Coverage [headercolor: #e1ffe1] {
+  // ins-claims:Coverage | owl:Class
+  // CDM: PropertyandCasualtyDataModel/Coverage
+  // Validated commercial property coverage with limits & deductibles
+  // URI: /coverages/{uuid}
+  Coverage_ID         guid     [pk, note: 'UUID v4 — Coverage identifier (CDM: coverageId)']
+  Coverage_Name_NM    varchar  [note: 'Coverage display name (CDM: name)']
+  Coverage_Type_CD    int      [note: 'Type: Building|Contents|BusinessInterruption|Liability (CDM: coveragetype)']
+  Description_DS      varchar  [note: 'Coverage description (CDM: description)']
+  Policy_ID           guid     [ref: > Policy.Policy_ID, note: 'FK → Policy (CDM: policy)']
+  LOB_ID              guid     [ref: > LOB.LOB_ID, note: 'FK → LOB (CDM: lob)']
+  Coverage_LOB_ID     guid     [note: 'FK → CoverageLOB definition (CDM: coveragelob)']
+
+  // ── Limits & Deductibles — aligned with Logical Model & Ontology ──
+  Deductible_Amount_AM decimal [note: 'Deductible amount. ins-claims:deductibleAmount. SHACL: ≥ 0.']
+  Deductible_Code_CD  int      [note: 'Deductible code (CDM: deductiblecode)']
+  Limit_Amount_AM     decimal  [note: 'Maximum coverage limit. ins-claims:coverageLimit. SHACL: > 0.']
+  Limit_Code_CD       int      [note: 'Limit code (CDM: limitcode)']
+
+  // ── Validity Dates ──
+  Valid_From_DT       datetime [note: 'Coverage start date (CDM: validfrom)']
+  Valid_To_DT         datetime [note: 'Coverage end date (CDM: validto)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Commercial property coverage with limits & deductibles
+    CDM Entity: Coverage
+    SHACL: CoverageShape — deductible ≥ 0, limit > 0
+    ins-claims:appliesTo → Property
+    ins-claims:causeOfLoss → CauseOfLossScheme
+    acord:providesFor → ProductCoverage
+    Types: Building, Contents, Business Interruption, Liability
+  '''
+}
+
+Table ExclusionInclusion [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/ExclusionInclusion
+  // Provisions related to hazards not covered
+  ExclusionInclusion_ID guid  [pk, note: 'UUID v4 — Exclusion/Inclusion identifier']
+  Name_NM             varchar  [note: 'Exclusion/Inclusion name']
+  Type_CD             varchar  [note: 'Exclusion or Inclusion']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    CDM Entity: ExclusionInclusion
+    Related to coverage provisions
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: PROPERTY & ASSETS (Layer 5 - Canonical)
+// Insured commercial property/asset with loss location
+// ═════════════════════════════════════════════════════════════
+
+Table Property [headercolor: #e1ffe1] {
+  // ins-claims:Property | owl:Class
+  // Validated commercial property with loss location
+  // URI: /properties/{uuid}
+  Property_ID         guid     [pk, note: 'UUID v4 — Property identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:owns, 1:N)']
+  Property_Type_CD    int      [note: 'Type: Commercial|Industrial|Retail|Office|Warehouse — skos:ConceptScheme']
+  Construction_Type_CD int     [note: 'Construction: Frame|Masonry|Steel|Concrete|Mixed — skos:ConceptScheme']
+  Property_Address_TX varchar  [note: 'Full property address (ins-claims:propertyAddress)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Insured commercial property subject to claim
+    ins-claims:locatedAt → LossLocation (1:1 Functional)
+    ins-claims:ownedBy (inverse) → Claim
+    SHACL: PropertyShape — must have 1 LossLocation
+  '''
+}
+
+Table InsuredCommercialAsset [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/InsuredHomeAsset (repurposed for commercial)
+  // Specialized insured property — Commercial Property
+  CommercialAsset_ID  guid     [pk, note: 'UUID v4 — Insured commercial property identifier (CDM: insuredhomeassetId)']
+  Name_NM             varchar  [note: 'Display name (CDM: name)']
+  Asset_Description_DS varchar [note: 'Asset description (CDM: assetdescription)']
+  Description_DS      varchar  [note: 'Location description (CDM: description)']
+  Type_Of_Property_CD int      [note: 'Office|Warehouse|Retail|Industrial|Mixed-Use (CDM: typeofproperty)']
+  Area_Usage_Type_CD  int      [note: 'Commercial|Industrial|Retail (CDM: areausagetype)']
+  Property_Ownership_CD int    [note: 'Owned|Mortgaged|Leased (CDM: propertyownership)']
+  Property_Rating_CD  int      [note: 'Condition rating (CDM: propertyrating)']
+  Property_Usage_CD   int      [note: 'Owner-occupied|Tenant-occupied|Vacant (CDM: propertyusage)']
+  Registration_Type_CD int     [note: 'Lease type classification (CDM: registrationtype)']
+  Street_Address_TX   varchar  [note: 'Street address (CDM: streetaddress)']
+  City_NM             varchar  [note: 'City (CDM: city)']
+  State_NM            varchar  [note: 'State (CDM: state)']
+  Postal_Code_CD      varchar  [note: 'Zip/postal code (CDM: postalcode)']
+  Country_Region_NM   varchar  [note: 'Country/region (CDM: countryregion)']
+  Year_Built_NO       int      [note: 'Year property built (CDM: yearbuilt)']
+  Number_Of_Floors_NO int      [note: 'Number of floors (CDM: numberoffloors)']
+  Number_Of_Rooms_NO  int      [note: 'Number of units/suites (CDM: numberofrooms)']
+  Number_Of_Structures_NO int  [note: 'Other structures count (CDM: numberofstructures)']
+  Number_Of_Garage_Spaces_NO int [note: 'Parking spaces (CDM: numberofgaragespaces)']
+  Total_Square_Feet_NO int     [note: 'Total square footage (CDM: totalsquarefeet)']
+  Land_Area_Acres_NO  decimal  [note: 'Land area in acres (CDM: landareausacres)']
+  Property_Improvements_DS varchar [note: 'Property improvements/tenant buildouts (CDM: propertyimprovements)']
+  Lienholders_TX      text     [note: 'Lienholder/mortgagee information (CDM: lienholders)']
+  Coverage_ID         guid     [ref: > Coverage.Coverage_ID, note: 'FK → Coverage (CDM: coverage)']
+  Primary_Owner_ID    guid     [note: 'FK → Contact/Account (CDM: primaryowner) — polymorphic (typically Organization)']
+  Primary_Owner_Type  varchar  [note: 'Owner entity type (CDM: primaryownerType)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    CDM Entity: InsuredHomeAsset (repurposed for Commercial Property)
+    Specialized insured commercial property asset
+    Contains physical property attributes for commercial buildings
+    Primary owner typically an Organization (ins-claims:Organization)
+  '''
+}
+
+Table InsuredGenericAsset [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/InsuredGenericAsset
+  // Generic insurable commercial item (equipment, inventory, contents)
+  GenericAsset_ID     guid     [pk, note: 'UUID v4 — Generic asset identifier (CDM: insuredgenericassetId)']
+  Name_NM             varchar  [note: 'Display name (CDM: name)']
+  Asset_Description_DS varchar [note: 'Asset description (CDM: assetdescription)']
+  Asset_Type_CD       int      [note: 'Equipment|Inventory|Contents|Vehicle|Other (CDM: assettype)']
+  Description_DS      varchar  [note: 'Location description (CDM: description)']
+  Property_Rating_CD  int      [note: 'Condition rating (CDM: propertyrating)']
+  Property_Usage_CD   int      [note: 'Usage type (CDM: propertyusage)']
+  Property_Improvements_DS varchar [note: 'Improvements/upgrades (CDM: propertyimprovements)']
+  Postal_Code_CD      varchar  [note: 'Zip/postal code (CDM: postalcode)']
+  Lienholders_TX      text     [note: 'Lienholder information (CDM: lienholders)']
+  Coverage_ID         guid     [ref: > Coverage.Coverage_ID, note: 'FK → Coverage (CDM: coverage)']
+  Primary_Owner_ID    guid     [note: 'FK → Contact/Account (CDM: primaryowner) — polymorphic (typically Organization)']
+  Primary_Owner_Type  varchar  [note: 'Owner entity type (CDM: primaryownerType)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    CDM Entity: InsuredGenericAsset
+    Extensible for specialized commercial asset types
+    Examples: industrial equipment, inventory, business contents
+  '''
+}
+
+Table InsuredAssetClaim [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/InsuredAssetClaim
+  // Junction: InsuredAsset ↔ Claim
+  AssetClaim_ID       guid     [pk, note: 'UUID v4 — Junction identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim']
+  // Polymorphic FK to HomeAsset or GenericAsset
+
+  Note: '''
+    🟢 Junction — Insured Asset to Claim relationship
+    CDM Entity: InsuredAssetClaim
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: LOCATION & GEOGRAPHY (Layer 5 + GeoSPARQL)
+// Geospatial location of commercial property (WGS84 coordinates)
+// ═════════════════════════════════════════════════════════════
+
+Table LossLocation [headercolor: #e1ffe1] {
+  // ins-claims:LossLocation | owl:Class, geo:Feature
+  // Geospatial location of loss event
+  // geo:hasGeometry → geo:Geometry
+  Location_ID         guid     [pk, note: 'UUID v4 — Location identifier']
+  Property_ID         guid     [ref: - Property.Property_ID, note: 'FK → Property (1:1, ins-claims:locatedAt)']
+  Label_NM            varchar  [note: 'Location display label']
+  Geometry_WKT_TX     text     [note: 'WKT geometry (geo:asWKT, geo:wktLiteral)']
+  Latitude_NO         decimal  [note: 'WGS84 latitude coordinate']
+  Longitude_NO        decimal  [note: 'WGS84 longitude coordinate']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class, geo:Feature | GeoSPARQL compliant
+    geo:hasGeometry → Geometry
+    ins-claims:locationOf (inverse) → Property
+    Supports GeoSPARQL spatial queries
+  '''
+}
+
+Table InsuredAssetLocation [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/InsuredAssetLocation
+  // Asset location — also insured with the asset
+  AssetLocation_ID    guid     [pk, note: 'UUID v4 — Asset location identifier']
+  Name_NM             varchar  [note: 'Location display name']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    CDM Entity: InsuredAssetLocation
+    In many cases asset location is also insured
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: PARTIES & ROLES (Layer 3 - Standards)
+// Person or Organization involved in claim
+// ═════════════════════════════════════════════════════════════
+
+Table Party [headercolor: #ffe1f5] {
+  // ins-claims:Party | owl:Class
+  // Abstract: Person or Organization
+  // URI: /parties/{uuid}
+  Party_ID            guid     [pk, note: 'UUID v4 — Party identifier']
+  Party_Type_CD       varchar  [note: 'NaturalPerson | Organization — owl:disjointWith']
+  Party_Name_NM       varchar  [note: 'Display name (multilingual: @en, @fr, @es)']
+
+  Note: '''
+    🟣 Layer 3 — Standards & Party Entities
+    owl:Class | Abstract party base
+    Subtypes: Organization (owl:disjointWith NaturalPerson)
+              NaturalPerson (owl:disjointWith Organization)
+    CDM equivalent: Contact + Account
+  '''
+}
+
+Table Contact [headercolor: #ffe1f5] {
+  // CDM: Contact (NaturalPerson equivalent)
+  // Person with business relationship
+  Contact_ID          guid     [pk, note: 'UUID v4 — Contact identifier']
+  Party_ID            guid     [ref: > Party.Party_ID, note: 'FK → Party (NaturalPerson subtype)']
+
+  Note: '''
+    🟣 Layer 3 — ins-claims:NaturalPerson
+    CDM Entity: Contact
+    Disjoint with Organization
+  '''
+}
+
+Table Account [headercolor: #ffe1f5] {
+  // CDM: Account (Organization equivalent)
+  // Business entity — customer or potential customer
+  Account_ID          guid     [pk, note: 'UUID v4 — Account identifier (CDM: accountId)']
+  Party_ID            guid     [ref: > Party.Party_ID, note: 'FK → Party (Organization subtype)']
+  Profile_Tier_CD     int      [note: 'Profitability ranking: High|Medium|Low (CDM: msfsi_profiletier)']
+
+  Note: '''
+    🟣 Layer 3 — ins-claims:Organization
+    CDM Entity: Account
+    Customer or potential customer
+    Disjoint with NaturalPerson
+  '''
+}
+
+Table PartyRole [headercolor: #e1ffe1] {
+  // ins-claims:PartyRole | owl:Class (Junction)
+  // N-ary relationship: Party ↔ Claim with Role
+  PartyRole_ID        guid     [pk, note: 'UUID v4 — Party role junction identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:involves, N:M)']
+  Party_ID            guid     [ref: > Party.Party_ID, note: 'FK → Party (ins-claims:hasParty, N:1)']
+  Role_Type_CD        varchar  [note: 'Role: Producer|Insured|Adjuster|AdditionalInsured|Broker|Claimant — skos:inScheme → PartyRoleTypeScheme. Producer, Broker, and Claimant roles can act as FNOL submitters.']
+
+  Note: '''
+    🟢 Layer 5 — Junction Entity
+    owl:Class | N-ary relationship pattern
+    Links Party to Claim with specific role
+    ins-claims:roleType → skos:inScheme (PartyRoleTypeScheme)
+    FNOL Submitter: PartyRole with Role_Type_CD = Producer|Broker|Claimant|Insured
+    can submit FNOLs via ins-claims:submittedBy (FNOL → PartyRole).
+    Agent (CDM) maps to Producer role; Agency (CDM) maps to Broker role.
+  '''
+}
+
+Table RelatedPartyContract [headercolor: #ffe1f5] {
+  // CDM: PropertyandCasualtyDataModel/RelatedPartyContract
+  // Related party agreement on a contract
+  RelatedPartyContract_ID guid [pk, note: 'UUID v4 — Junction identifier']
+
+  Note: '''
+    🟣 Layer 3 — Party-Contract Junction
+    CDM Entity: RelatedPartyContract
+    1st party or 3rd party relationship to contract
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: DISTRIBUTION CHANNEL (Layer 3 - Standards)
+// Insurer, Agency, Agent relationships
+// ═════════════════════════════════════════════════════════════
+
+Table Insurer [headercolor: #ffe1f5] {
+  // CDM: PropertyandCasualtyDataModel/Insurer
+  // Insurance company / carrier
+  Insurer_ID          guid     [pk, note: 'UUID v4 — Insurer identifier (CDM: insurerId)']
+  Insurer_Name_NM     varchar  [note: 'Insurer display name (CDM: name)']
+  Account_ID          guid     [ref: > Account.Account_ID, note: 'FK → Account (CDM: accountid)']
+  Insurer_Type_CD     int      [note: 'MGA|Carrier (CDM: insurertype)']
+  Business_Start_Year_NO int   [note: 'Year started business (CDM: businessstartyear)']
+  Parent_Insurer_ID   guid     [ref: > Insurer.Insurer_ID, note: 'Self-ref for subsidiaries (CDM: parentinsurer)']
+
+  Note: '''
+    🟣 Layer 3 — Distribution Entity
+    CDM Entity: Insurer
+    Insurance company that carries policies
+    Supports parent-subsidiary hierarchy
+  '''
+}
+
+Table Agency [headercolor: #ffe1f5] {
+  // CDM: PropertyandCasualtyDataModel/Agency
+  // Insurance intermediary office
+  Agency_ID           guid     [pk, note: 'UUID v4 — Agency identifier']
+  Agency_Name_NM      varchar  [note: 'Agency display name']
+
+  Note: '''
+    🟣 Layer 3 — Distribution Entity
+    CDM Entity: Agency
+    Independent office or Insurer office
+    Can submit FNOLs on behalf of insured (Broker role in PartyRole).
+    Maps to SUBMITTER node in diagram via Broker role.
+  '''
+}
+
+Table Agent [headercolor: #ffe1f5] {
+  // CDM: PropertyandCasualtyDataModel/Agent
+  // Insurance sales representative
+  Agent_ID            guid     [pk, note: 'UUID v4 — Agent identifier']
+  Agent_Name_NM       varchar  [note: 'Agent display name']
+
+  Note: '''
+    🟣 Layer 3 — Distribution Entity
+    CDM Entity: Agent
+    ins-claims:NaturalPerson subtype (Adjuster/Agent)
+    Can submit FNOLs on behalf of insured (Producer role in PartyRole).
+    Maps to SUBMITTER node in diagram via Producer role.
+    CDI: intakeChannel = AgentUpload.
+  '''
+}
+
+Table Affiliation [headercolor: #ffe1f5] {
+  // CDM: PropertyandCasualtyDataModel/Affiliation
+  // Company contracted with Insurer
+  Affiliation_ID      guid     [pk, note: 'UUID v4 — Affiliation identifier']
+
+  Note: '''
+    🟣 Layer 3 — Distribution Entity
+    CDM Entity: Affiliation
+    Contracted company issuing policies under product terms
+  '''
+}
+
+// Junction tables for distribution relationships
+Table AgentAgency [headercolor: #f0f0f0] {
+  // CDM: AgentAgency — Agent ↔ Agency
+  AgentAgency_ID      guid     [pk]
+  Agent_ID            guid     [ref: > Agent.Agent_ID]
+  Agency_ID           guid     [ref: > Agency.Agency_ID]
+  Note: '⚪ Junction: Agent ↔ Agency relationship (CDM: AgentAgency)'
+}
+
+Table AgentInsurer [headercolor: #f0f0f0] {
+  // CDM: AgentInsurer — Agent ↔ Insurer
+  AgentInsurer_ID     guid     [pk]
+  Agent_ID            guid     [ref: > Agent.Agent_ID]
+  Insurer_ID          guid     [ref: > Insurer.Insurer_ID]
+  Note: '⚪ Junction: Agent ↔ Insurer relationship (CDM: AgentInsurer)'
+}
+
+Table InsurerAgency [headercolor: #f0f0f0] {
+  // CDM: InsurerAgency — Insurer ↔ Agency
+  InsurerAgency_ID    guid     [pk]
+  Insurer_ID          guid     [ref: > Insurer.Insurer_ID]
+  Agency_ID           guid     [ref: > Agency.Agency_ID]
+  Note: '⚪ Junction: Insurer ↔ Agency relationship (CDM: InsurerAgency)'
+}
+
+Table PolicyAgency [headercolor: #f0f0f0] {
+  // CDM: PolicyAgency — Policy ↔ Agency
+  PolicyAgency_ID     guid     [pk]
+  Policy_ID           guid     [ref: > Policy.Policy_ID]
+  Agency_ID           guid     [ref: > Agency.Agency_ID]
+  Note: '⚪ Junction: Policy ↔ Agency relationship (CDM: PolicyAgency)'
+}
+
+Table PolicyAgent [headercolor: #f0f0f0] {
+  // CDM: PolicyAgent — Policy ↔ Agent
+  PolicyAgent_ID      guid     [pk]
+  Policy_ID           guid     [ref: > Policy.Policy_ID]
+  Agent_ID            guid     [ref: > Agent.Agent_ID]
+  Note: '⚪ Junction: Policy ↔ Agent relationship (CDM: PolicyAgent)'
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: FINANCIAL (Layer 5 - Canonical)
+// Payments, Reserves, Amounts
+// ═════════════════════════════════════════════════════════════
+
+Table Payment [headercolor: #e1ffe1] {
+  // ins-claims:Payment | owl:Class
+  // CDM: PropertyandCasualtyDataModel/Payment
+  // Settlement payment — ISO 20022 format
+  Payment_ID          guid     [pk, note: 'UUID v4 — Payment identifier (CDM: paymentId)']
+  Payment_Name_NM     varchar  [note: 'Payment display name (CDM: name)']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:hasPayment, 1:N)']
+  Event_ID            guid     [note: 'Polymorphic event FK: Claim|Policy (CDM: event)']
+  Event_Type_CD       varchar  [note: 'Event type: Claim|Policy (CDM: eventType)']
+  Status_CD           int      [note: 'Payment status (CDM: statecode)']
+  Status_Reason_CD    int      [note: 'Status reason (CDM: statuscode)']
+
+  // ── Financial — aligned with Logical Model ──
+  Amount_AM           decimal  [note: 'Total payment amount. ins-claims:paymentAmount. SHACL: > 0.']
+  Payment_Date_NO     datetime [note: 'Payment date (CDM: date).']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Settlement payment for commercial property claim
+    CDM Entity: Payment
+    owl:disjointWith Reserve
+    SHACL: PaymentAmountShape — amount > 0, paidTo required
+    ins-claims:paidTo → Party (1:1)
+    ISO 20022 payment format
+  '''
+}
+
+Table PaymentParty [headercolor: #e1ffe1] {
+  // CDM: PropertyandCasualtyDataModel/PaymentParty
+  // Participants of payment transaction
+  PaymentParty_ID     guid     [pk, note: 'UUID v4 — Payment party identifier']
+  Payment_ID          guid     [ref: > Payment.Payment_ID, note: 'FK → Payment']
+  Party_ID            guid     [ref: > Party.Party_ID, note: 'FK → Party (ins-claims:paidTo)']
+
+  Note: '''
+    🟢 Layer 5 — Junction Entity
+    CDM Entity: PaymentParty
+    Payment transaction participants
+  '''
+}
+
+Table Reserve [headercolor: #e1ffe1] {
+  // ins-claims:Reserve | owl:Class
+  // Financial reserve allocation for commercial property claim
+  Reserve_ID          guid     [pk, note: 'UUID v4 — Reserve identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:hasReserve, 1:N)']
+  Reserve_Type_CD     varchar  [note: 'Type: CaseReserve|IBNR|Expense|Legal — skos:ConceptScheme']
+
+  // ── Financial — aligned with Logical Model ──
+  Reserve_Amount_AM   decimal  [note: 'Reserve amount. ins-claims:reserveAmount. SHACL: > 0.']
+  Currency_CD         varchar  [note: 'ISO 4217 currency code.']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Financial reserves for commercial property claim
+    owl:disjointWith Payment
+    SHACL: ReserveAmountShape — amount > 0
+    Types: Case Reserve, IBNR, Expense, Legal
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: DOCUMENTS & INGESTION (Layer 2)
+// Source documents, extraction metadata for commercial property claims
+// ═════════════════════════════════════════════════════════════
+
+Table ClaimDocument [headercolor: #d4e8ff] {
+  // ins-claims:ClaimDocument | owl:Class, prov:Entity
+  // CDM: PropertyandCasualtyDataModel/Document
+  // Source document linked to commercial property claim
+  // URI: /documents/{uuid}
+  Document_ID         guid     [pk, note: 'UUID v4 — Document identifier (CDM: documentId)']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:hasDocument, 1:N)']
+  Document_Name_NM    varchar  [note: 'Document display name (CDM: name)']
+  Document_Type_CD    int      [note: 'Type: FNOL|Estimate|Photo|PoliceReport|RepairInvoice (CDM: type) — skos:ConceptScheme']
+  Category_CD         int      [note: 'Document category grouping (CDM: category)']
+  Description_DS      varchar  [note: 'Document description (CDM: description)']
+  Delivery_Method_CD  int      [note: 'Delivery: Email|Fax|Portal|Mail (CDM: deliverymethod)']
+  Document_URI_TX     varchar  [note: 'Document URI/path (CDM: documenturi)']
+  Sent_By_ID          guid     [note: 'Sender entity reference (CDM: sentby) — polymorphic FK → Contact/Account. ins-claims:sentBy → Party. For FNOL documents, this is the claim submitter (Insured, Producer/Agent, Broker/Agency).']
+  Sent_By_Type        varchar  [note: 'Sender entity type: Contact|Account (CDM: sentbyType). Contact = NaturalPerson (Agent), Account = Organization (Agency).']
+  Sent_To_ID          guid     [note: 'Recipient entity reference (CDM: sentto) — polymorphic']
+  Sent_To_Type        varchar  [note: 'Recipient entity type (CDM: senttoType)']
+  Status_CD           int      [note: 'Document status (CDM: statecode)']
+
+  Note: '''
+    🔵 Layer 2 — Ingestion & Documents
+    owl:Class, prov:Entity | Source document
+    CDM Entity: Document
+    prov:wasGeneratedBy → extraction process
+    Confidence score attached for ML extraction
+    SHACL: ConfidenceScoreShape — score [0.00, 100.00]
+    FNOL Document: Document_Type_CD = FNOL, Sent_By_ID = submitter Party.
+    ins-claims:sentBy → Party (who sent the document).
+    ins-claims:producesDocument (inverse) — FNOL produces this document.
+  '''
+}
+
+Table DocumentPartyContract [headercolor: #d4e8ff] {
+  // CDM: PropertyandCasualtyDataModel/DocumentPartyContract
+  // Document ↔ Party ↔ Contract relationship
+  DocPartyContract_ID guid     [pk, note: 'UUID v4 — Junction identifier']
+  Document_ID         guid     [ref: > ClaimDocument.Document_ID, note: 'FK → Document']
+
+  Note: '''
+    🔵 Layer 2 — Document-Party-Contract Junction
+    CDM Entity: DocumentPartyContract
+    Party role relating to the document
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: INSPECTION & ESTIMATES (Layer 5 - Canonical)
+// Commercial property inspection and repair cost estimates
+// ═════════════════════════════════════════════════════════════
+
+Table Inspection [headercolor: #e1ffe1] {
+  // ins-claims:Inspection | owl:Class
+  // Commercial property inspection record
+  Inspection_ID       guid     [pk, note: 'UUID v4 — Inspection identifier']
+  Property_ID         guid     [ref: > Property.Property_ID, note: 'FK → Property (ins-claims:hasInspection, 0:N)']
+  Adjuster_ID         guid     [ref: > Party.Party_ID, note: 'FK → Party/Adjuster (ins-claims:performedBy, 1:1)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Commercial property inspection record
+    Performed by adjuster or certified inspector (NaturalPerson)
+    ins-claims:hasEstimate → Estimate (1:N)
+  '''
+}
+
+Table Estimate [headercolor: #e1ffe1] {
+  // ins-claims:Estimate | owl:Class
+  // Commercial repair/replacement cost estimate
+  Estimate_ID         guid     [pk, note: 'UUID v4 — Estimate identifier']
+  Inspection_ID       guid     [ref: > Inspection.Inspection_ID, note: 'FK → Inspection (ins-claims:hasEstimate, 1:N)']
+  Contractor_ID       guid     [ref: > Party.Party_ID, note: 'FK → Party/Contractor (ins-claims:preparedBy)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Commercial repair/replacement cost estimate
+    ins-claims:preparedBy → Contractor (Organization subtype)
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: LEGAL & RECOVERY (Layer 5 - Canonical)
+// Litigation and subrogation tracking
+// ═════════════════════════════════════════════════════════════
+
+Table Litigation [headercolor: #e1ffe1] {
+  // ins-claims:Litigation | owl:Class
+  // Legal action tracking
+  Litigation_ID       guid     [pk, note: 'UUID v4 — Litigation identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:hasLitigation, 0:1)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Legal action associated with claim
+  '''
+}
+
+Table Subrogation [headercolor: #e1ffe1] {
+  // ins-claims:Subrogation | owl:Class
+  // Recovery from third party
+  Subrogation_ID      guid     [pk, note: 'UUID v4 — Subrogation identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (ins-claims:hasSubrogation, 0:N)']
+  Against_Party_ID    guid     [ref: > Party.Party_ID, note: 'FK → Party (against)']
+
+  Note: '''
+    🟢 Layer 5 — Validated Business Entity
+    owl:Class | Recovery action against third party
+    ins-claims:against → Party
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: CLAIM VERSIONING & REVISION (Layer 1)
+// Temporal versioning and audit trail
+// ═════════════════════════════════════════════════════════════
+
+Table ClaimRevision [headercolor: #f0f0f0] {
+  // CDM: PropertyandCasualtyDataModel/ClaimRevision
+  // prov:wasRevisionOf — temporal versioning
+  Revision_ID         guid     [pk, note: 'UUID v4 — Revision identifier']
+  Claim_ID            guid     [ref: > Claim.Claim_ID, note: 'FK → Claim (prov:wasRevisionOf)']
+
+  Note: '''
+    ⚪ Layer 1 — System/Audit
+    CDM Entity: ClaimRevision
+    prov:wasRevisionOf — captures updates to claim incident
+    Temporal versioning of claim records
+  '''
+}
+
+Table PolicyTransaction [headercolor: #f0f0f0] {
+  // CDM: PropertyandCasualtyDataModel/PolicyTransaction
+  // Policy amendment/transaction history
+  Transaction_ID      guid     [pk, note: 'UUID v4 — Transaction identifier']
+  Policy_ID           guid     [ref: > Policy.Policy_ID, note: 'FK → Policy']
+
+  Note: '''
+    ⚪ Layer 1 — System/Audit
+    CDM Entity: PolicyTransaction
+    Each transaction (e.g., amendment) of the Policy
+  '''
+}
+
+// ═════════════════════════════════════════════════════════════
+// SUBJECT AREA: REFERENCE DATA (Layer 3 - Ground Truth)
+// Standard code schemes, catalogs
+// ═════════════════════════════════════════════════════════════
+
+Table Country [headercolor: #fff0cc] {
+  // CDM: PropertyandCasualtyDataModel/Country
+  Country_ID          guid     [pk, note: 'Country identifier']
+  Country_Name_NM     varchar  [note: 'Country name']
+  Note: '🟡 Reference — Country/Region (CDM: Country)'
+}
+
+Table StateProvince [headercolor: #fff0cc] {
+  // CDM: PropertyandCasualtyDataModel/StateProvince
+  StateProvince_ID    guid     [pk, note: 'State/Province identifier']
+  State_Name_NM       varchar  [note: 'State/Province name']
+  Country_ID          guid     [ref: > Country.Country_ID, note: 'FK → Country']
+  Note: '🟡 Reference — State/Province (CDM: StateProvince)'
+}
+
+Table AuthorizedJurisdiction [headercolor: #fff0cc] {
+  // CDM: PropertyandCasualtyDataModel/AuthorizedJurisdiction
+  Jurisdiction_ID     guid     [pk, note: 'Jurisdiction identifier']
+  Note: '🟡 Reference — Where business is authorized (CDM: AuthorizedJurisdiction)'
+}
+
+Table CoverageCatalog [headercolor: #fff0cc] {
+  // CDM: CoverageCatalog — Inventory of all coverages
+  CoverageCatalog_ID  guid     [pk]
+  Note: '🟡 Reference Catalog — All coverage definitions (CDM: CoverageCatalog)'
+}
+
+Table CauseOfLossCatalog [headercolor: #fff0cc] {
+  // CDM: CauseOfLossCatalog — Inventory of all cause of loss
+  CauseOfLossCatalog_ID guid   [pk]
+  Note: '🟡 Reference Catalog — All cause of loss definitions (CDM: CauseOfLossCatalog)'
+}
+
+Table LOBCatalog [headercolor: #fff0cc] {
+  // CDM: LOBCatalog — Inventory of all LOBs
+  LOBCatalog_ID       guid     [pk]
+  Note: '🟡 Reference Catalog — All LOB definitions (CDM: LOBCatalog)'
+}
+
+Table ExclusionInclusionCatalog [headercolor: #fff0cc] {
+  // CDM: ExclusionInclusionCatalog
+  ExclInclCatalog_ID  guid     [pk]
+  Note: '🟡 Reference Catalog — All exclusion/inclusion definitions (CDM: ExclusionInclusionCatalog)'
+}
+
+Table ProfessionalLicense [headercolor: #fff0cc] {
+  // CDM: ProfessionalLicense
+  License_ID          guid     [pk]
+  Note: '🟡 Reference — Insurance professional license/permit (CDM: ProfessionalLicense)'
+}
+
+// ═════════════════════════════════════════════════════════════
+// RELATIONSHIP SUMMARY (from Canonical Ontology — Claims_Ontology.ttl)
+// Process Type: Commercial Property Claims
+// ═════════════════════════════════════════════════════════════
+// Claim → Policy        : ins-claims:hasPolicy (1:1, owl:FunctionalProperty)
+// Claim → Property      : ins-claims:owns (1:N, inverse: ownedBy)
+// Claim → Loss          : ins-claims:hasLoss (1:1, owl:FunctionalProperty)
+// Claim → PartyRole     : ins-claims:involves (N:M)
+// Claim → Reserve       : ins-claims:hasReserve (1:N)
+// Claim → Payment       : ins-claims:hasPayment (1:N)
+// Claim → ClaimDocument : ins-claims:hasDocument (1:N)
+// Claim → Litigation    : ins-claims:hasLitigation (0:1)
+// Claim → Subrogation   : ins-claims:hasSubrogation (0:N)
+// Claim → Party         : ins-claims:assignedTo (1:1, adjuster)
+// Claim → FNOL          : ins-claims:wasGeneratedByFNOL (1:1, inverse of createsClaim)
+// FNOL → PartyRole      : ins-claims:submittedBy (1:1, submitter)
+// FNOL → Claim          : ins-claims:createsClaim (1:1)
+// FNOL → ClaimDocument  : ins-claims:producesDocument (1:1, Document_Type_CD = FNOL)
+// FNOL → Channel        : ins-claims:submittedViaChannel (1:1, skos:inScheme → ReportingChannelScheme)
+// Property → LossLocation : ins-claims:locatedAt (1:1, owl:FunctionalProperty)
+// Property → Inspection : ins-claims:hasInspection (0:N)
+// Coverage → Property   : ins-claims:appliesTo (1:N)
+// Loss → CauseOfLoss    : ins-claims:causeOfLoss (skos:inScheme)
+// Loss → LossLocation   : geo:hasLocation (1:1)
+// Loss → Party          : prov:wasAttributedTo (attribution)
+// PartyRole → Party     : ins-claims:hasParty (N:1)
+// PartyRole → RoleType  : ins-claims:roleType (skos:inScheme → PartyRoleTypeScheme)
+// Payment → Party       : ins-claims:paidTo (1:1)
+// Inspection → Party    : ins-claims:performedBy (1:1)
+// Estimate → Party      : ins-claims:preparedBy (1:1, contractor)
+// Subrogation → Party   : ins-claims:against (third party)
+// ClaimDocument → Party : ins-claims:sentBy (sender/submitter)
+// Policy ↔ Claim        : ins-claims:policyFor (inverse)
+// LossLocation ↔ Property : ins-claims:locationOf (inverse)
+// Property chain        : Claim → Property → LossLocation = hasLossLocation
+//
+// FNOL SUBMISSION FLOW:
+// Agent/Agency → SUBMITTER (Producer/Broker role) → FNOL → Claim + ClaimDocument
+// CDM: ClaimDocument.Sent_By_ID (polymorphic FK → Contact/Account)
+// CDM: Claim.Reporting_Channel_CD = Agent(5)
+// CDI: cdi:IntakeChannelScheme → AgentUpload

@@ -1,0 +1,251 @@
+---
+title: "Ground Truth Ontology — Relationships"
+config:
+  theme: base
+  themeVariables:
+    primaryColor: "#1B4F72"
+    lineColor: "#2C3E50"
+    fontSize: 14px
+    edgeLabelBackground: "#ffffff"
+    fontFamily: "Segoe UI, Helvetica, Arial, sans-serif"
+  flowchart:
+    useMaxWidth: true
+    curve: basis
+    nodeSpacing: 20
+    rankSpacing: 30
+    padding: 10
+---
+flowchart TB
+    %% ── Style Definitions ──
+    classDef dataset fill:#e1ffe1,stroke:#009900,color:#1a1a1a,stroke-width:2px,rx:8,ry:8
+    classDef record fill:#d4e8ff,stroke:#0066cc,color:#1a1a1a,stroke-width:2px,rx:8,ry:8
+    classDef activity fill:#fff4e1,stroke:#ff9900,color:#1a1a1a,stroke-width:2px,rx:8,ry:8
+    classDef agent fill:#ffe1f5,stroke:#cc0066,color:#1a1a1a,stroke-width:2px,rx:8,ry:8
+    classDef support fill:#f0f0f0,stroke:#666,color:#1a1a1a,stroke-width:2px,rx:8,ry:8
+    classDef vocab fill:#fff0cc,stroke:#cc9900,color:#1a1a1a,stroke-width:2px,rx:6,ry:6
+    classDef shacl fill:#e8e8e8,stroke:#555,color:#1a1a1a,stroke-width:1px,rx:6,ry:6
+    classDef layer fill:#f8f8ff,stroke:#888,color:#333,stroke-width:1px,rx:4,ry:4
+    classDef legendBox fill:#f0f0f0,stroke:#666,color:#2C3E50,stroke-width:1px,rx:6,ry:6
+
+    linkStyle default stroke:#2C3E50,stroke-width:1.5px
+
+    %% ════════════════════════════════════════════════════════
+    %% DATASET CONTAINERS
+    %% ════════════════════════════════════════════════════════
+    subgraph Datasets["📦 Dataset Containers"]
+        DS["GroundTruthDataset"]:::dataset
+        DPD["DocumentParsingDataset"]:::dataset
+        AWD["AgenticWorkflowDataset"]:::dataset
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% DOCUMENT PARSING ANNOTATIONS
+    %% ════════════════════════════════════════════════════════
+    subgraph DocParsing["📄 Document Annotations"]
+        DA["DocumentAnnotation"]:::record
+        FE["FieldExtraction"]:::record
+        EM["EntityMention"]:::record
+        RA["RelationAnnotation"]:::record
+        LA["LayoutAnnotation"]:::record
+        CL["ClassificationLabel"]:::record
+        RRA["RetrievalRelevance"]:::record
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% AGENTIC TRACES
+    %% ════════════════════════════════════════════════════════
+    subgraph Agentic["🤖 Agentic Traces"]
+        ATR["AgenticTraceRecord"]:::record
+        PSR["PlanStepRecord"]:::record
+        TIR["ToolInvocation"]:::record
+        DR["DecisionRecord"]:::record
+        DLR["DelegationRecord"]:::record
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% ACTIVITIES (prov:Activity)
+    %% ════════════════════════════════════════════════════════
+    subgraph Activities["⚡ Activities"]
+        LABEL["LabelingActivity"]:::activity
+        HLA["HumanLabeling"]:::activity
+        MLA["ModelAssisted"]:::activity
+        CON["Consolidation"]:::activity
+        EXT["ExtractionActivity"]:::activity
+        OCRX["OCR"]:::activity
+        LLME["LLM Extraction"]:::activity
+        RBE["Rule-Based"]:::activity
+        VAL["ValidationActivity"]:::activity
+        SHACL_V["SHACL"]:::activity
+        IAA_V["IAA Scoring"]:::activity
+        DRIFT_V["Drift Detection"]:::activity
+        AGT["AgenticActivity"]:::activity
+        PLAN["Planning"]:::activity
+        TOOL["ToolUse"]:::activity
+        REASON["Reasoning"]:::activity
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% AGENTS (prov:Agent)
+    %% ════════════════════════════════════════════════════════
+    subgraph Agents["👤 Agents"]
+        HA["HumanAnnotator"]:::agent
+        AIM["AIModel"]:::agent
+        EXTM["ExtractionModel"]:::agent
+        LLMA["LLMAgent"]:::agent
+        VM["VisionModel"]:::agent
+        ORCH["Orchestrator"]:::agent
+        QR["QualityReviewer"]:::agent
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% SUPPORT ENTITIES
+    %% ════════════════════════════════════════════════════════
+    subgraph Support["📎 Support"]
+        SDOC["SourceDocument"]:::support
+        AG["AnnotationGuideline"]:::support
+        GS["GoldStandard"]:::support
+        QM["QualityMetrics"]:::support
+        BB["BoundingBox"]:::support
+        VSS["VectorStoreSource"]:::support
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% SKOS CONCEPT SCHEMES
+    %% ════════════════════════════════════════════════════════
+    subgraph Vocabs["🏷️ Controlled Vocabularies"]
+        VS{{"ValidationStatus"}}:::vocab
+        CS{{"Correctness"}}:::vocab
+        STS{{"StepType"}}:::vocab
+        DOS{{"DelegationOutcome"}}:::vocab
+        DTS{{"DocumentType"}}:::vocab
+        LTS{{"LayoutType"}}:::vocab
+        RGS{{"RelevanceGrade"}}:::vocab
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% SHACL SHAPES
+    %% ════════════════════════════════════════════════════════
+    subgraph Shapes["✅ SHACL Shapes"]
+        FS_SH["FieldExtractionShape"]:::shacl
+        SD_SH["SourceDocumentShape"]:::shacl
+        AT_SH["AgenticTraceShape"]:::shacl
+        TI_SH["ToolInvocationShape"]:::shacl
+        DS_SH["DatasetShape"]:::shacl
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% FIVE-LAYER POSITIONING
+    %% ════════════════════════════════════════════════════════
+    subgraph Layers["🏗️ Five-Layer Architecture"]
+        direction LR
+        L1["L1 Backend"]:::layer
+        L2["L2 Ingestion"]:::layer
+        L3["L3 Ground Truth ⭐"]:::layer
+        L4["L4 Extracted"]:::layer
+        L5["L5 Pre-Claim"]:::layer
+        L1 --> L2 --> L3 --> L4 --> L5
+    end
+
+    %% ════════════════════════════════════════════════════════
+    %% DATASET RELATIONSHIPS
+    %% ════════════════════════════════════════════════════════
+    DPD -.->|subClassOf| DS
+    AWD -.->|subClassOf| DS
+    DPD -->|hasRecord| DA
+    AWD -->|hasRecord| ATR
+    DS -->|hasGuideline| AG
+    DS -->|hasQualityMetrics| QM
+    DS -->|hasGoldStandard| GS
+    DS -->|hasDomainOntology| L5
+
+    %% ════════════════════════════════════════════════════════
+    %% ANNOTATION HIERARCHY (subClassOf)
+    %% ════════════════════════════════════════════════════════
+    FE -.->|subClassOf| DA
+    EM -.->|subClassOf| DA
+    RA -.->|subClassOf| DA
+    LA -.->|subClassOf| DA
+    CL -.->|subClassOf| DA
+    RRA -.->|subClassOf| DA
+
+    %% ════════════════════════════════════════════════════════
+    %% AGENTIC HIERARCHY
+    %% ════════════════════════════════════════════════════════
+    ATR -->|hasPlanStep| PSR
+    PSR -->|hasToolInvocation| TIR
+    PSR -->|hasDecision| DR
+    PSR -->|hasDelegation| DLR
+
+    %% ════════════════════════════════════════════════════════
+    %% ACTIVITY HIERARCHY (subClassOf)
+    %% ════════════════════════════════════════════════════════
+    HLA -.->|subClassOf| LABEL
+    MLA -.->|subClassOf| LABEL
+    CON -.->|subClassOf| LABEL
+    OCRX -.->|subClassOf| EXT
+    LLME -.->|subClassOf| EXT
+    RBE -.->|subClassOf| EXT
+    SHACL_V -.->|subClassOf| VAL
+    IAA_V -.->|subClassOf| VAL
+    DRIFT_V -.->|subClassOf| VAL
+    PLAN -.->|subClassOf| AGT
+    TOOL -.->|subClassOf| AGT
+    REASON -.->|subClassOf| AGT
+
+    %% ════════════════════════════════════════════════════════
+    %% AGENT HIERARCHY (subClassOf)
+    %% ════════════════════════════════════════════════════════
+    EXTM -.->|subClassOf| AIM
+    LLMA -.->|subClassOf| AIM
+    VM -.->|subClassOf| AIM
+
+    %% ════════════════════════════════════════════════════════
+    %% CROSS-DOMAIN RELATIONSHIPS
+    %% ════════════════════════════════════════════════════════
+    DA -->|hasSourceDocument| SDOC
+    DA -->|hasBoundingBox| BB
+    DA -->|validatedAgainst| GS
+    DA -->|wasGeneratedBy| LABEL
+    DA -->|wasAttributedTo| Agents
+    DA -->|validationStatus| VS
+    RRA -->|hasVectorStoreSource| VSS
+    RRA -->|relevanceGrade| RGS
+    RA -->|relationType| L5
+    FE -.->|ontologyMapping| L5
+    LA -->|layoutType| LTS
+    SDOC -->|documentType| DTS
+    ATR -->|outcomeCorrectness| CS
+    ATR -->|hasExpectedOutcome| GS
+    PSR -->|stepType| STS
+    PSR -->|stepCorrectness| CS
+    TIR -->|toolCorrectness| CS
+    DLR -->|delegationOutcome| DOS
+    DLR -->|delegatedTo| Agents
+    ORCH -.->|actedOnBehalfOf| HA
+    LLMA -.->|actedOnBehalfOf| ORCH
+    DA -.->|wasRevisionOf| DA
+    DS -.->|wasRevisionOf| DS
+
+    %% ════════════════════════════════════════════════════════
+    %% SHACL → TARGET CLASS
+    %% ════════════════════════════════════════════════════════
+    FS_SH -.->|targetClass| FE
+    SD_SH -.->|targetClass| SDOC
+    AT_SH -.->|targetClass| ATR
+    TI_SH -.->|targetClass| TIR
+    DS_SH -.->|targetClass| DS
+
+    %% ════════════════════════════════════════════════════════
+    %% LEGEND
+    %% ════════════════════════════════════════════════════════
+    subgraph Legend["LEGEND"]
+        direction LR
+        LG1["Dataset"]:::dataset
+        LG2["Record"]:::record
+        LG3["Activity"]:::activity
+        LG4["Agent"]:::agent
+        LG5["Support"]:::support
+        LG6{{"Vocab"}}:::vocab
+        LG7["── solid = property"]:::legendBox
+        LG8["-·- dashed = subClassOf"]:::legendBox
+    end

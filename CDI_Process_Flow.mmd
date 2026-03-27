@@ -1,0 +1,409 @@
+---
+config:
+  layout: elk
+  elk:
+    mergeEdges: true
+    nodePlacementStrategy: SIMPLE
+  theme: base
+  themeVariables:
+    fontSize: 20px
+    edgeLabelBackground: "#ffffff"
+  flowchart:
+    useMaxWidth: true
+    wrappingWidth: 200
+    nodeSpacing: 30
+    rankSpacing: 40
+    padding: 15
+---
+flowchart TD
+
+    %% ══════════════════════════════════════════════════════════════════════════
+    %% Claims Document Ingestion (CDI) — End-to-End Process Flow
+    %% ══════════════════════════════════════════════════════════════════════════
+    %%
+    %% Aligned with:
+    %%   - ClaimsDocIngestion_Ontology.ttl  (OWL 2 DL, PROV-O, SKOS, SHACL)
+    %%   - CDI Logical Model   (CDI_Logical_Model.dbml)
+    %%   - CDI Conceptual Model (CDI_Conceptual_Model.dbml)
+    %%
+    %% Ontology Layers:
+    %%   L1 — Audit and System metadata (Created/Modified, versioning)
+    %%   L2 — Document Intake  (IngestionBatch, IngestedDocument, Pages, Attachments)
+    %%   L3 — Source Lookups    (ExternalSystem, SystemLookup, SystemTableLookup, LookupResult)
+    %%   L4 — Extraction        (Classification, ACORDParsing, OCR, LLM, Vision)
+    %%   L5 — Validated Business (Canonical claims entities via ins-claims)
+    %%
+    %% Standards: PROV-O, ACORD, OWL 2 DL, SKOS, SHACL
+    %%
+    %% Source Request Tracking:
+    %%   Source_Request_Processing_ID — unique upstream submission ID
+    %%   propagated through all pipeline stages for end-to-end traceability.
+    %%   Resolved at BatchIngestion via ClaimIntakeRequest lookup.
+    %%   Passed to downstream claims system at DownstreamPersistence.
+    %%
+    %% IngestionStatusScheme (per-document lifecycle):
+    %%   RECEIVED, CLASSIFYING, EXTRACTING, LOOKING_UP,
+    %%   VALIDATING, HITL_PENDING, VALIDATED, PRE_CLAIM, FAILED
+    %%
+    %% PipelineStatusScheme (per-run lifecycle):
+    %%   RUNNING, COMPLETED, FAILED, PARTIAL
+    %%
+    %% Agents (cdi:IngestionAgent subtypes, prov:Agent):
+    %%   IntakeAgent, ClassificationAgent, ExtractionAgent,
+    %%   LookupAgent, ValidationAgent, HITLReviewer, PipelineOrchestrator
+    %%
+    %% SKOS ConceptSchemes (7):
+    %%   IntakeChannelScheme, DocumentStandardScheme, ExtractionMethodScheme,
+    %%   MatchStatusScheme, PipelineStatusScheme, IngestionStatusScheme,
+    %%   ExternalSystemTypeScheme
+    %%
+    %% SHACL NodeShapes (5):
+    %%   IngestedDocumentShape, ExtractionResultShape, ExtractedFieldShape,
+    %%   SystemLookupShape, IngestionPipelineRunShape
+    %%
+    %% Color Legend (matches Conceptual/Logical model headers):
+    %%   Blue #d4e8ff  L2 Intake       Peach #ffe0cc  L4 Extraction
+    %%   Yellow #fff0cc  L3 Lookups    Pink #ffe1f5  Agents
+    %%   Green #e1ffe1  L5 Pre-Claim   Gray #f0f0f0  Storage/System
+    %%   Red #ffcccc  Failures         Dark #333     Start/End
+    %%
+    %% Version: 1.2.0  |  Date: 2026-02-08
+    %% ══════════════════════════════════════════════════════════════════════════
+
+    %% ── Style Classes (match CDI Conceptual/Logical model color coding) ──
+    classDef intake   fill:#d4e8ff,stroke:#4a90d9,stroke-width:2px,color:#1a1a1a
+    classDef extract  fill:#ffe0cc,stroke:#d97a3e,stroke-width:2px,color:#1a1a1a
+    classDef lookup   fill:#fff0cc,stroke:#d9a825,stroke-width:2px,color:#1a1a1a
+    classDef agent    fill:#ffe1f5,stroke:#c44daa,stroke-width:2px,color:#1a1a1a
+    classDef persist  fill:#e1ffe1,stroke:#3daa3d,stroke-width:2px,color:#1a1a1a
+    classDef decide   fill:#fff8dc,stroke:#bba730,stroke-width:2px,color:#1a1a1a
+    classDef store    fill:#f0f0f0,stroke:#888,stroke-width:2px,color:#1a1a1a
+    classDef fail     fill:#ffcccc,stroke:#cc3333,stroke-width:2px,color:#1a1a1a
+    classDef se       fill:#333,stroke:#000,color:#fff,stroke-width:2px
+
+    %% ═══════════════════════════════════════════════════════════
+    START(("START")):::se
+
+    %% ═══════════════════════════════════════════════════════════
+    %% LAYER 1 — DATA RECEPTION
+    %% cdi:IntakeChannelScheme (6 concepts):
+    %%   EMAIL | PORTAL | API | FAX | MAIL_SCAN | AGENT_UPLOAD
+    %% Agent: IntakeAgent (prov:wasAttributedTo)
+    %% ═══════════════════════════════════════════════════════════
+    subgraph RCV ["L1 - DATA RECEPTION | IntakeChannelScheme"]
+        direction TB
+        R1["Email Channel\nRFC 5322 received by\nclaims-intake mailbox"]:::intake
+        R2["Portal Upload\nWeb portal submission\nby claimant or agent"]:::intake
+        R3["API / Integration\nREST or SOAP submission\nfrom partner systems"]:::intake
+        R4["Fax / Mail Scan\nFax or scanned\nphysical mail"]:::intake
+    end
+
+    START --> R1 & R2 & R3 & R4
+
+    %% ═══════════════════════════════════════════════════════════
+    %% EMAIL PROCESSING
+    %% cdi:EmailMessage (prov:Entity) — full RFC 5322 metadata
+    %% cdi:EmailRecipient — To/CC/BCC junction (1:N)
+    %% Agent: IntakeAgent
+    %% Security: DKIM, SPF, DMARC anti-spoofing; Spam_Score_PC
+    %% Deduplication: Message_ID_TX unique constraint
+    %% ═══════════════════════════════════════════════════════════
+    subgraph EML ["EMAIL PROCESSING | IntakeAgent"]
+        direction TB
+        E1["Capture Email Metadata\nFrom, To, CC, BCC, Subject\nMessage-ID, Thread-ID\nDKIM / SPF / DMARC"]:::intake
+        E2{"Spam / Security\nCheck?"}:::decide
+        E3["Quarantine Email\nSpam score above threshold\nor auth failure"]:::fail
+        E4["Extract MIME Attachments\nParse multipart email\nidentify inline + attached files"]:::intake
+        E5["Store Email Body\nPlain text + HTML\nas searchable content"]:::intake
+    end
+
+    R1 --> E1 --> E2
+    E2 -->|"Suspicious"| E3
+    E2 -->|"Clean"| E4 --> E5
+
+    %% ═══════════════════════════════════════════════════════════
+    %% BLOB STORAGE
+    %% cdi:EmailAttachmentLink — Email-to-Blob junction
+    %%   Blob_Storage_URI_TX, Blob_Container_NM, Blob_Path_TX
+    %%   Hash_SHA256_TX (dedup/integrity), Blob_Tier_CD
+    %%   Upload_Status_CD
+    %% Lifecycle: email arrives -> extract MIME -> upload blob ->
+    %%            register IngestedDocument
+    %% ═══════════════════════════════════════════════════════════
+    subgraph BLB ["BLOB STORAGE | Azure Blob"]
+        direction TB
+        B1["Upload to Blob Storage\nContainer: claims-attachments\nTier: HOT"]:::store
+        B4["Register Blob Metadata\nURI, Container, Path\nSHA-256 Hash, File Size"]:::store
+        B5["Archive Raw .eml\nCompliance archive\nin cold / archive tier"]:::store
+    end
+
+    E4 --> B1
+    E5 --> B5
+    B1 --> B4
+    R2 --> B1
+    R4 --> B1
+
+    %% ═══════════════════════════════════════════════════════════
+    %% LAYER 2 — INGESTION PIPELINE
+    %% cdi:IngestionPipelineRun (prov:Activity) — orchestration
+    %%   Pipeline_Status_CD via PipelineStatusScheme
+    %%   prov:wasAssociatedWith -> PipelineOrchestrator
+    %% cdi:IngestionBatch (prov:Entity)
+    %%   Source_Channel_CD, Document_Count_NO
+    %%   cdi:processedBatch (1:1 to PipelineRun)
+    %% cdi:IngestedDocument (prov:Entity, gt:SourceDocument)
+    %%   Ingestion_Status_CD -> RECEIVED
+    %%   cdi:hasBatchDocument (1:N from Batch)
+    %%   Subtypes: ACORDDocument, NonStandardDocument (owl:disjointWith)
+    %% cdi:DocumentPage — per-page metadata (DPI, OCR quality)
+    %% cdi:DocumentAttachment — embedded files
+    %% cdip:ClaimIntakeRequest — Source Request Processing ID for tracking
+    %% SHACL: IngestedDocumentShape, IngestionPipelineRunShape
+    %% ═══════════════════════════════════════════════════════════
+    subgraph ING ["L2 - INGESTION | PipelineOrchestrator"]
+        direction TB
+        I0["Resolve Source Request\nLookup ClaimIntakeRequest\nSource_Request_Processing_ID\nSubmission channel, timestamp\nSource data fields captured"]:::lookup
+        I1["Create IngestionBatch\nBatch_ID, Channel, Sender\nDocument_Count\nLink to Source_Request_Processing_ID"]:::intake
+        I2["Initialize Pipeline Run\nPipelineRun_ID assigned\nStatus: RUNNING\nOrchestrator Agent linked\nSource_Request_Processing_ID tracked"]:::agent
+        I3["Register IngestedDocument\nDocument_ID, Source_Ref\nMIME type, SHA-256 hash\nStatus: RECEIVED\nSource_Request_Processing_ID linked"]:::intake
+        I4["Extract Document Pages\nPer-page metadata\nDPI, Orientation\nPage image rendering"]:::intake
+    end
+
+    B4 --> I0
+    R3 --> I0
+    I0 --> I1 --> I2 --> I3 --> I4
+
+    %% ═══════════════════════════════════════════════════════════
+    %% CLASSIFICATION
+    %% cdi:DocumentClassification (prov:Activity)
+    %%   Classified_Type_CD via gt:DocumentTypeScheme
+    %%   Is_ACORD_CD -> routes to ACORDParsing or NonStandardExtraction
+    %%   Classification_Confidence_PC -> threshold gate
+    %% Agent: ClassificationAgent
+    %% Status transition: RECEIVED -> CLASSIFYING
+    %% Document subtyping: ACORDDocument vs NonStandardDocument
+    %%   (owl:disjointWith, rdfs:subClassOf IngestedDocument)
+    %% ═══════════════════════════════════════════════════════════
+    subgraph CLS ["L4 - CLASSIFICATION | ClassificationAgent"]
+        direction TB
+        C1["AI Document Classifier\nStatus: CLASSIFYING"]:::agent
+        C2{"Document\nType?"}:::decide
+        C3["ACORD Standard\nForms 125, 126, 140\nAL3, ACORD XML"]:::intake
+        C4["Non-Standard\nPhotos, Handwritten Notes\nCarrier Forms, Emails"]:::intake
+        C5{"Confidence\n>= Threshold?"}:::decide
+    end
+
+    I4 --> C1 --> C2
+    C2 -->|"ACORD Compliant"| C3
+    C2 -->|"Non-Standard"| C4
+    C3 --> C5
+    C4 --> C5
+
+    %% ═══════════════════════════════════════════════════════════
+    %% EXTRACTION AND PARSING
+    %% cdi:ACORDParsing (prov:Activity) — template-based
+    %%   cdi:conformsToForm -> ACORDFormDefinition
+    %%   ACORDFieldMapping -> maps ACORD fields to ontology props
+    %% cdi:NonStandardExtraction (prov:Activity) — ML/GenAI
+    %%   Subtypes: OCRActivity, LLMExtractionActivity, VisionExtractionActivity
+    %% cdi:ExtractionResult (prov:Entity)
+    %%   cdi:hasExtractedField -> ExtractedField (1:N)
+    %%   cdi:hasExtractedEntity -> ExtractedEntity (1:N, NER)
+    %%   ExtractedRelationship — subject/object entity pairs
+    %%   Overall_Confidence_PC, Extraction_Method_CD
+    %% SHACL: ExtractionResultShape (>= 1 field), ExtractedFieldShape
+    %% Agent: ExtractionAgent
+    %% Status transition: CLASSIFYING -> EXTRACTING
+    %% ExtractionMethodScheme: ACORD_TEMPLATE | OCR | LLM | VISION
+    %%   | RULE_BASED | MANUAL
+    %% ═══════════════════════════════════════════════════════════
+    subgraph EXT ["L4 - EXTRACTION | ExtractionAgent"]
+        direction TB
+        X1["ACORD Template Parsing\nACORDFieldMapping templates\nACORDFormDefinition lookup\nStatus: EXTRACTING"]:::extract
+        X2["OCR Extraction\nTextract / Tesseract\nPer-page text extraction\nOCR quality score"]:::extract
+        X3["LLM Extraction\nGPT-4o structured output\nPrompt template + schema\nField-level confidence"]:::extract
+        X4["Vision Model\nImage analysis for photos\nDamage assessment\nHandwritten content"]:::extract
+        X5["Build ExtractionResult\nExtractedFields + Entities\n+ Relationships\nOverall confidence score"]:::extract
+    end
+
+    C5 -->|"Yes - ACORD"| X1
+    C5 -->|"Yes - Non-Std"| X2
+    X1 --> X5
+    X2 --> X3 --> X5
+    X2 -.->|"Images / Photos"| X4 --> X5
+
+    %% ═══════════════════════════════════════════════════════════
+    %% LAYER 3 — AGENT LOOKUPS
+    %% cdi:ExternalSystem — registered external systems
+    %%   ExternalSystemTypeScheme: MDM | REFERENCE_DATA | POLICY_ADMIN
+    %%     | CLAIMS_CORE | BILLING | MAINFRAME
+    %% cdi:SystemLookup (prov:Activity) — query against external system
+    %%   cdi:queriedSystem -> ExternalSystem (N:1)
+    %%   prov:used -> IngestedDocument
+    %%   Subtypes: MDMLookup, ReferenceDataLookup, MainframeLookup
+    %% cdi:LookupResult (prov:Entity)
+    %%   Match_Status_CD via MatchStatusScheme:
+    %%     EXACT_MATCH | FUZZY_MATCH | NO_MATCH | MULTIPLE_MATCHES
+    %%   Match_Score_PC, Response_Payload_TX
+    %% SHACL: SystemLookupShape — must ref exactly 1 ExternalSystem
+    %% Agent: LookupAgent
+    %% Status transition: EXTRACTING -> LOOKING_UP
+    %% ═══════════════════════════════════════════════════════════
+    subgraph LKP ["L3 - AGENT LOOKUPS | LookupAgent"]
+        direction TB
+        L0["Lookup Agent\nCoordinates external queries\nStatus: LOOKING_UP\nSource_Request_Processing_ID\npropagated for tracking"]:::agent
+        L1["MDM Lookup\nGolden record match\nPolicyholder, Claimant\nParty identity resolution"]:::lookup
+        L2["Reference Data Lookup\nCode tables, LOB codes\nCoverage types, Deductibles\nPeril codes"]:::lookup
+        L3["Mainframe Lookup\nLegacy policy admin\nClaims core system\nBilling history"]:::lookup
+        L_ST["System Table Lookup\nQuery internal system tables\nCapture source data fields\nResolve source request context\nResponse payload recorded"]:::lookup
+        L4{"Match\nStatus?"}:::decide
+        L5["EXACT_MATCH\nEnrichment data applied\nto extracted fields\nSystem table response captured"]:::persist
+        L6["FUZZY_MATCH\nMultiple candidates\nScore-ranked results"]:::lookup
+        L7["NO_MATCH\nNew entity or\ndata quality issue"]:::fail
+    end
+
+    X5 --> L0 --> L1 & L2 & L3 & L_ST
+    L1 --> L4
+    L2 --> L4
+    L3 --> L4
+    L_ST --> L4
+    L4 -->|"Exact"| L5
+    L4 -->|"Fuzzy"| L6
+    L4 -->|"None"| L7
+
+    %% ═══════════════════════════════════════════════════════════
+    %% VALIDATION
+    %% cdi:DataValidation (prov:Activity)
+    %%   Subtypes: SHACLValidationRun, BusinessRuleValidation,
+    %%             CrossReferenceValidation
+    %%   cdi:producedReport -> ValidationReport (1:1)
+    %% cdi:ValidationReport (prov:Entity)
+    %%   Overall_Result_CD: PASS | FAIL | WARNING
+    %%   Issues_Count_NO, Report_Payload_TX
+    %%   Drives HITL escalation when FAIL/WARNING
+    %% Agent: ValidationAgent
+    %% Status transition: LOOKING_UP -> VALIDATING
+    %% ═══════════════════════════════════════════════════════════
+    subgraph VAL ["L4 - VALIDATION | ValidationAgent"]
+        direction TB
+        V1["Validation Agent\nMulti-pass validation\nStatus: VALIDATING"]:::agent
+        V2["SHACL Validation\nIngestedDocumentShape\nExtractionResultShape\nExtractedFieldShape"]:::extract
+        V3["Business Rules\nCross-field consistency\nDate ranges, Amount limits\nRequired field checks"]:::extract
+        V4["Cross-Reference Check\nLookup results vs\nextracted fields alignment\nClaim-policy consistency"]:::extract
+        V5["Validation Report\nPer-field PASS / FAIL / WARNING\nOverall result computed\nHITL recommendation flag"]:::extract
+        V6{"Validation\nResult?"}:::decide
+    end
+
+    L5 --> V1
+    L6 --> V1
+    L7 --> V1
+    V1 --> V2 --> V3 --> V4 --> V5 --> V6
+
+    %% ═══════════════════════════════════════════════════════════
+    %% HUMAN-IN-THE-LOOP  (Expanded)
+    %% cdi:HITLReview (prov:Activity)
+    %%   Activity_ID, Document_ID, Extraction_Result_ID,
+    %%   Validation_Report_ID, Reviewer_Agent_ID
+    %%   Review_Outcome_CD: APPROVED(1) | CORRECTED(2) | REJECTED(3)
+    %%   Fields_Corrected_NO, Review_Notes_TX
+    %%   Started_At_NO, Ended_At_NO, Duration_NO
+    %%   prov:used -> IngestedDocument
+    %%   prov:generated -> corrected ExtractionResult
+    %% Agent: HITLReviewer (cdi:HITLReviewer rdfs:subClassOf cdi:IngestionAgent)
+    %%   Is_Human_CD = true
+    %% Status transition: VALIDATING -> HITL_PENDING
+    %% Triggers: confidence < threshold OR validation FAIL/WARNING
+    %%   OR ValidationReport.Requires_HITL_CD = true
+    %% Corrected path re-enters Validation (feedback loop)
+    %% HITL Classification Review triggered by low
+    %%   Classification_Confidence_PC from DocumentClassification
+    %% ═══════════════════════════════════════════════════════════
+    subgraph HTL ["L4 - HUMAN-IN-THE-LOOP | HITLReviewer"]
+        direction TB
+
+        %% -- Classification HITL (low AI confidence on doc type) --
+        H1["HITL: Classification Review\nManual document type\nand standard assignment\nwhen AI confidence low"]:::agent
+
+        %% -- Escalation & Assignment --
+        H_ASSIGN["Assign Intake Specialist\nHITLReviewer agent selected\nReviewer_Agent_ID linked\nStatus: HITL_PENDING\nStarted_At_NO recorded"]:::agent
+
+        %% -- Step 1: Review Source Document --
+        H_SRC["Review Source Document\nOpen IngestedDocument\nView original PDF/image/email\nCheck page count, DPI,\nOCR quality per page\nConfirm Intake Channel"]:::intake
+
+        %% -- Step 2: Review Extracted Values --
+        H_VAL["Review Extracted Values\nInspect ExtractedFields:\n- Field name, Raw value,\n  Normalized value\n- Per-field Confidence_PC\n- Extraction method used\nInspect ExtractedEntities:\n- Person, Org, Location,\n  Date, Amount, Policy No\nInspect ExtractedRelationships"]:::extract
+
+        %% -- Step 3: Review Validation & Lookup Results --
+        H_RPT["Review Outcome Results\nValidationReport:\n- Overall PASS/FAIL/WARNING\n- Fields Passed vs Failed\n- SHACL conformance status\nLookupResults:\n- Match status per system\n  (EXACT/FUZZY/NO_MATCH)\n- MDM, RefData, Mainframe\n  response payloads"]:::extract
+
+        %% -- Step 4: Specialist Decision --
+        H3{"Intake Specialist\nDecision?"}:::decide
+
+        %% -- Outcome: APPROVED --
+        H4["APPROVED\nData confirmed correct\nReview_Outcome_CD = 1\nFields_Corrected_NO = 0\nStatus: VALIDATED\nEnded_At_NO recorded"]:::persist
+
+        %% -- Outcome: CORRECTED --
+        H5["CORRECTED\nSpecialist edits fields:\n- Fix raw/normalized values\n- Reassign entity types\n- Override lookup matches\n- Add Review_Notes_TX\nReview_Outcome_CD = 2\nFields_Corrected_NO > 0\nUpdated ExtractionResult\nprov:generated new version"]:::extract
+
+        %% -- Outcome: REJECTED --
+        H6["REJECTED\nDocument unprocessable:\n- Illegible scan / bad OCR\n- Wrong document type\n- Duplicate submission\nReview_Outcome_CD = 3\nReview_Notes_TX = reason\nStatus: FAILED"]:::fail
+    end
+
+    V6 -->|"PASS"| P1
+    V6 -->|"FAIL / WARNING\nRequires_HITL = true"| H_ASSIGN
+    C5 -->|"Low Confidence"| H1
+    H1 --> C2
+    H_ASSIGN --> H_SRC --> H_VAL --> H_RPT --> H3
+    H3 -->|"Approved"| H4
+    H3 -->|"Corrected"| H5
+    H3 -->|"Rejected"| H6
+    H4 --> P1
+    H5 -->|"Re-validate"| V1
+    H6 --> FAIL_END
+
+    %% ═══════════════════════════════════════════════════════════
+    %% LAYER 5 — DOWNSTREAM DATA PROCESSING
+    %% Maps validated extraction data to ins-claims Ontology:
+    %%   ins-claims:Claim — claim number, status, loss date, amounts
+    %%   ins-claims:Policy — policy number, coverage, effective dates
+    %%   ins-claims:Claimant / Insured / Agent / Adjuster — party records
+    %%   ins-claims:ClaimDocument — cdi:preClaimAs link from IngestedDocument
+    %% cdi:ACORDTransaction (prov:Entity) — structured ACORD messages
+    %% Status transition: VALIDATED -> PRE_CLAIM
+    %% Cross-domain links:
+    %%   cdi:associatedClaim -> ins-claims:Claim (tentative, post-extraction)
+    %%   cdi:preClaimAs -> ins-claims:ClaimDocument (post-validation)
+    %% ═══════════════════════════════════════════════════════════
+    subgraph DST ["L5 - DOWNSTREAM PROCESSING | Canonical Model"]
+        direction TB
+        P1["Persist to Canonical Model\nMap validated fields to\nins-claims ontology entities\nStatus: PRE_CLAIM\nSource_Request_Processing_ID\npassed to claims system"]:::persist
+        P2["Update Claim Record\nins-claims:Claim\nClaim number, Status\nLoss date, Amounts\nSource_Request_Processing_ID\nlinked for traceability"]:::persist
+        P3["Update Policy Reference\nins-claims:Policy\nPolicy number, Coverage\nEffective dates"]:::persist
+        P4["Update Party Records\nins-claims:Claimant\nInsured, Agent, Adjuster\nMDM-enriched golden record"]:::persist
+        P5["Persist ClaimDocument\nins-claims:ClaimDocument\ncdi:preClaimAs link to\nIngestedDocument source\nSource data fields included"]:::persist
+        P6["Update Financial Data\nReserve amounts\nPayment estimates\nDeductible calculations"]:::persist
+        P7["ACORD Transaction Record\ncdi:ACORDTransaction\nTransaction code\nEffective date"]:::persist
+        P_SYS["Pass Source Tracking\nto Claims System\nSource_Request_Processing_ID\nSystem table lookup responses\nSource data fields payload\nEnd-to-end correlation"]:::persist
+        P8["Downstream Notifications\nAdjuster alerts, SLA tracking\nWorkflow trigger to\nclaims system"]:::persist
+    end
+
+    P1 --> P2 & P3 & P4 & P5
+    P2 --> P6
+    P5 --> P7
+    P6 --> P_SYS
+    P7 --> P_SYS
+    P_SYS --> P8
+
+    %% ═══════════════════════════════════════════════════════════
+    %% PIPELINE COMPLETION
+    %% PipelineStatusScheme: RUNNING -> COMPLETED | FAILED | PARTIAL
+    %% IngestionPipelineRun: Documents_Processed_NO, Documents_Errored_NO
+    %%   HITL_Escalation_Count_NO, Total_Duration_NO
+    %% ═══════════════════════════════════════════════════════════
+    COMPLETE["Pipeline Complete\nStatus: COMPLETED\nDuration logged\nMetrics captured"]:::persist
+    FAIL_END["Pipeline Failed\nStatus: FAILED\nError summary logged\nRetry or manual triage"]:::fail
+    DONE(("END")):::se
+
+    P8 --> COMPLETE --> DONE
+    E3 --> FAIL_END
+    FAIL_END --> DONE

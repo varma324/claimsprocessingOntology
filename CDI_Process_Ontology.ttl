@@ -1,0 +1,1600 @@
+# ============================================================
+# CDI Process Ontology — Process Flow & Lifecycle Model
+# ============================================================
+# Namespace: https://enterprise.example.org/ontology/claims-ingestion-process/v1.0#
+# Prefix: cdip
+# Version: 1.1.0
+# Date: 2026-02-08
+# Format: Turtle (TTL)
+# ============================================================
+# Purpose:
+#   Formal ontology for modeling the CDI process flow, lifecycle
+#   stages, agent orchestration, decision gates, HITL workflows,
+#   and step-level provenance. Complements the data-centric
+#   ClaimsDocIngestion_Ontology.ttl (cdi:) by capturing
+#   operational semantics: *how* data moves through the pipeline,
+#   *who* acts at each step, *what* decisions are made, and
+#   *when* state transitions occur.
+#
+# Aligned with:
+#   - ClaimsDocIngestion_Ontology.ttl (cdi:)
+#   - CDI Logical Model  (CDI_Logical_Model.dbml)
+#   - CDI Conceptual Model (CDI_Conceptual_Model.dbml)
+#   - CDI Process Flow    (CDI_Process_Flow.mmd)
+#   - ins-claims Ontology (Claims_Ontology.ttl)
+#   - gt: Ground Truth Ontology (GroundTruth_Ontology.ttl)
+#
+# Standards:
+#   - OWL 2 DL — class/property definitions
+#   - W3C PROV-O — provenance (Activity, Entity, Agent)
+#   - SKOS — controlled vocabularies for statuses/outcomes
+#   - SHACL — validation constraints on process steps
+# ============================================================
+
+@prefix cdip:       <https://enterprise.example.org/ontology/claims-ingestion-process/v1.0#> .
+@prefix cdi:        <https://enterprise.example.org/ontology/claims-ingestion/v1.0#> .
+@prefix ins-claims: <https://insurance.example.org/ontology/claims/v1.0#> .
+@prefix gt:         <https://enterprise.example.org/ontology/groundtruth/v1.0#> .
+@prefix rdf:        <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:       <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:        <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:        <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:       <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov:       <http://www.w3.org/ns/prov#> .
+@prefix dcterms:    <http://purl.org/dc/terms/> .
+@prefix sh:         <http://www.w3.org/ns/shacl#> .
+@prefix schema:     <http://schema.org/> .
+
+
+# ============================================================
+# ONTOLOGY DECLARATION
+# ============================================================
+
+cdip: a owl:Ontology ;
+    dcterms:title "CDI Process Ontology"@en ;
+    dcterms:description """Operational process ontology for the Claims Document Ingestion
+        pipeline. Models process stages, decision gates, state transitions,
+        agent orchestration patterns, HITL review workflows, and step-level
+        provenance. Designed to complement the data-centric CDI ontology
+        (cdi:) with behavioral and lifecycle semantics."""@en ;
+    dcterms:created "2026-02-07"^^xsd:date ;
+    dcterms:modified "2026-02-08"^^xsd:date ;
+    owl:versionInfo "1.2.0" ;
+    owl:versionIRI <https://enterprise.example.org/ontology/claims-ingestion-process/v1.2> ;
+    dcterms:creator "Data Architecture Team" ;
+    dcterms:publisher "Enterprise Insurance Organization" ;
+    rdfs:comment """Aligned with PROV-O, OWL 2 DL, SKOS, SHACL.
+        Imports CDI ontology for cross-reference to data entities."""@en ;
+    dcterms:conformsTo <http://www.w3.org/TR/owl2-overview/> ,
+                        <http://www.w3.org/TR/prov-o/> ;
+    owl:imports cdi: ,
+                <http://www.w3.org/ns/prov-o> ,
+                <http://www.w3.org/2004/02/skos/core> .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  PROCESS STAGE CLASSES — Pipeline Lifecycle Phases
+# ════════════════════════════════════════════════════════════════
+#
+# Each ProcessStage represents a discrete phase within the CDI
+# pipeline. Stages map 1:1 to the layers and subgraphs in the
+# CDI_Process_Flow.mmd diagram and to the IngestionStatusScheme
+# progression in the data ontology.
+#
+# Lifecycle: DataReception → EmailProcessing → BlobStorage →
+#   BatchIngestion → Classification → Extraction → AgentLookup →
+#   Validation → HITLReview (conditional) → DownstreamPersistence
+# ════════════════════════════════════════════════════════════════
+
+cdip:ProcessStage a owl:Class ;
+    rdfs:subClassOf prov:Activity ;
+    rdfs:label "Process Stage"@en ;
+    rdfs:comment """Abstract base class for all discrete stages in the CDI pipeline.
+        Each stage is a prov:Activity with defined inputs (prov:used),
+        outputs (prov:generated), responsible agent (prov:wasAssociatedWith),
+        start/end times, and status transitions. Stages are sequenced via
+        cdip:nextStage and orchestrated by the PipelineOrchestrator."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── L1 Data Reception ──────────────────────────────────────────
+
+cdip:DataReceptionStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Data Reception Stage"@en ;
+    rdfs:comment """Stage where documents are received from intake channels
+        (Email, Portal, API, Fax, Mail Scan, Agent Upload). Corresponds
+        to cdi:IntakeChannelScheme. Responsible agent: cdi:IntakeAgent.
+        Outputs: raw document artifacts ready for processing.
+        Maps to IngestionStatusScheme → RECEIVED."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:EmailChannel a owl:Class ;
+    rdfs:subClassOf cdip:DataReceptionStage ;
+    rdfs:label "Email Channel Reception"@en ;
+    rdfs:comment """Reception via email. Captures RFC 5322 metadata, performs
+        DKIM/SPF/DMARC security checks, spam scoring, and deduplication
+        via Message-ID uniqueness. Triggers EmailProcessing stage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:PortalChannel a owl:Class ;
+    rdfs:subClassOf cdip:DataReceptionStage ;
+    rdfs:label "Portal Upload Reception"@en ;
+    rdfs:comment """Reception via web portal submission by claimant or agent.
+        Directly proceeds to blob storage and batch ingestion."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:APIChannel a owl:Class ;
+    rdfs:subClassOf cdip:DataReceptionStage ;
+    rdfs:label "API / Integration Reception"@en ;
+    rdfs:comment """Reception via REST or SOAP API from partner systems.
+        Includes payload validation and authentication checks."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:FaxMailScanChannel a owl:Class ;
+    rdfs:subClassOf cdip:DataReceptionStage ;
+    rdfs:label "Fax / Mail Scan Reception"@en ;
+    rdfs:comment """Reception via fax transmission or scanned physical mail.
+        Digitized documents proceed to blob storage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Email Processing ────────────────────────────────────────────
+
+cdip:EmailProcessingStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Email Processing Stage"@en ;
+    rdfs:comment """Stage where email metadata is captured (From, To, CC, BCC,
+        Subject, Message-ID, Thread-ID), security checks (DKIM, SPF, DMARC)
+        are performed, MIME attachments are extracted, and email body
+        (plain text + HTML) is stored. Includes spam/security decision gate.
+        Responsible agent: cdi:IntakeAgent.
+        Inputs: cdi:EmailMessage.
+        Outputs: extracted attachments, stored email body."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Blob Storage ────────────────────────────────────────────────
+
+cdip:BlobStorageStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Blob Storage Stage"@en ;
+    rdfs:comment """Stage where document files are uploaded to cloud blob storage
+        (Azure Blob / S3 / GCS) and registered with metadata
+        (URI, container, path, SHA-256 hash, file size, access tier).
+        Corresponds to cdi:EmailAttachmentLink lifecycle.
+        Outputs: blob-stored files with verified integrity."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Batch Ingestion ─────────────────────────────────────────────
+
+cdip:BatchIngestionStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Batch Ingestion Stage"@en ;
+    rdfs:comment """Stage where an IngestionBatch is created, a PipelineRun is
+        initialized (status: RUNNING), IngestedDocument records are registered
+        (status: RECEIVED), and document pages are extracted with per-page
+        metadata (DPI, orientation, page image rendering).
+        Responsible agent: cdi:PipelineOrchestrator.
+        Inputs: blob-stored files.
+        Outputs: registered cdi:IngestedDocument entities with pages.
+        Maps to IngestionStatusScheme → RECEIVED."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Classification ──────────────────────────────────────────────
+
+cdip:ClassificationStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Classification Stage"@en ;
+    rdfs:comment """Stage where the AI ClassificationAgent determines document type
+        (FNOL, Estimate, Photo, Policy Doc, Correspondence, Invoice) and
+        standard conformance (ACORD vs. Non-Standard). Includes confidence
+        threshold decision gate — low confidence routes to HITL classification
+        review. Routes documents to appropriate extraction method.
+        Responsible agent: cdi:ClassificationAgent.
+        Inputs: cdi:IngestedDocument.
+        Outputs: cdi:DocumentClassification result.
+        Maps to IngestionStatusScheme → CLASSIFYING."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Extraction ──────────────────────────────────────────────────
+
+cdip:ExtractionStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Extraction Stage"@en ;
+    rdfs:comment """Stage where structured data is extracted from documents.
+        ACORD documents use template-based parsing (ACORDFieldMapping).
+        Non-standard documents use OCR → LLM → Vision model chain.
+        Produces ExtractionResult with ExtractedFields, ExtractedEntities,
+        and ExtractedRelationships, each with per-item confidence scores.
+        Responsible agent: cdi:ExtractionAgent.
+        Inputs: classified cdi:IngestedDocument.
+        Outputs: cdi:ExtractionResult.
+        Maps to IngestionStatusScheme → EXTRACTING."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:ACORDParsingStep a owl:Class ;
+    rdfs:subClassOf cdip:ExtractionStage ;
+    rdfs:label "ACORD Parsing Step"@en ;
+    rdfs:comment """Extraction sub-step for ACORD-compliant documents. Uses
+        ACORDFormDefinition templates and ACORDFieldMapping to extract
+        fields by known positions/paths. Maps to cdi:ACORDParsing."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:OCRExtractionStep a owl:Class ;
+    rdfs:subClassOf cdip:ExtractionStage ;
+    rdfs:label "OCR Extraction Step"@en ;
+    rdfs:comment """Extraction sub-step using Optical Character Recognition
+        (Textract, Tesseract) for per-page text extraction with OCR quality
+        scoring. Maps to cdi:OCRActivity."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:LLMExtractionStep a owl:Class ;
+    rdfs:subClassOf cdip:ExtractionStage ;
+    rdfs:label "LLM Extraction Step"@en ;
+    rdfs:comment """Extraction sub-step using Large Language Model (e.g. GPT-4o)
+        with prompt templates and schema-guided structured output for
+        field-level extraction with confidence scores. Maps to
+        cdi:LLMExtractionActivity."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:VisionExtractionStep a owl:Class ;
+    rdfs:subClassOf cdip:ExtractionStage ;
+    rdfs:label "Vision Model Extraction Step"@en ;
+    rdfs:comment """Extraction sub-step using vision models for image analysis
+        (damage photos, handwritten content). Combines object detection
+        with OCR. Maps to cdi:VisionExtractionActivity."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Agent Lookup ────────────────────────────────────────────────
+
+cdip:AgentLookupStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Agent Lookup Stage"@en ;
+    rdfs:comment """Stage where the LookupAgent coordinates queries against external
+        systems (MDM, Reference Data, Mainframe) to validate, enrich, and
+        cross-reference extracted data. Each lookup produces a LookupResult
+        with match status (EXACT_MATCH, FUZZY_MATCH, NO_MATCH, MULTIPLE_MATCHES)
+        and match score. Enrichment data is applied to extracted fields.
+        Responsible agent: cdi:LookupAgent.
+        Inputs: cdi:ExtractionResult.
+        Outputs: cdi:LookupResult(s).
+        Maps to IngestionStatusScheme → LOOKING_UP."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:MDMLookupStep a owl:Class ;
+    rdfs:subClassOf cdip:AgentLookupStage ;
+    rdfs:label "MDM Lookup Step"@en ;
+    rdfs:comment """Lookup sub-step querying MDM for golden record matching on
+        policyholder, claimant, and party identity resolution. Uses fuzzy
+        matching on name, address, policy number. Maps to cdi:MDMLookup."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:ReferenceDataLookupStep a owl:Class ;
+    rdfs:subClassOf cdip:AgentLookupStage ;
+    rdfs:label "Reference Data Lookup Step"@en ;
+    rdfs:comment """Lookup sub-step querying Reference Data Hub for code tables,
+        LOB codes, coverage types, deductibles, peril codes, and ACORD
+        field mappings. Maps to cdi:ReferenceDataLookup."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:MainframeLookupStep a owl:Class ;
+    rdfs:subClassOf cdip:AgentLookupStage ;
+    rdfs:label "Mainframe Lookup Step"@en ;
+    rdfs:comment """Lookup sub-step querying legacy mainframe/core insurance systems
+        for policy verification, claim history, billing status, and coverage
+        confirmation. Maps to cdi:MainframeLookup."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:SystemTableLookupStep a owl:Class ;
+    rdfs:subClassOf cdip:AgentLookupStage ;
+    rdfs:label "System Table Lookup Step"@en ;
+    rdfs:comment """Lookup sub-step querying internal system tables (configuration
+        tables, routing tables, system reference tables) to capture source
+        request context, resolve source data fields, and record system
+        table responses. Used to enrich the pipeline with source request
+        processing metadata and to build the tracking payload that is
+        passed to the downstream claims system. Response data is captured
+        in LookupResult.Response_Payload_TX and linked to the
+        Source_Request_Processing_ID for end-to-end traceability.
+        Maps to cdi:SystemTableLookup."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Validation ──────────────────────────────────────────────────
+
+cdip:ValidationStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Validation Stage"@en ;
+    rdfs:comment """Stage where extracted data is validated through multi-pass
+        validation: SHACL shape validation (against IngestedDocumentShape,
+        ExtractionResultShape, ExtractedFieldShape), business rule validation
+        (cross-field consistency, date ranges, amount limits, required fields),
+        and cross-reference checks (lookup results vs extracted fields,
+        claim-policy consistency). Produces a ValidationReport with per-field
+        PASS/FAIL/WARNING and HITL recommendation flag.
+        Responsible agent: cdi:ValidationAgent.
+        Inputs: enriched cdi:ExtractionResult + cdi:LookupResult(s).
+        Outputs: cdi:ValidationReport.
+        Maps to IngestionStatusScheme → VALIDATING.
+        Decision gate: PASS → Downstream; FAIL/WARNING → HITL."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── HITL Review ─────────────────────────────────────────────────
+
+cdip:HITLReviewStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "HITL Review Stage"@en ;
+    rdfs:comment """Stage for Human-in-the-Loop manual review. Triggered when
+        validation fails (FAIL/WARNING), extraction confidence is below
+        threshold, or ValidationReport.Requires_HITL_CD is true. Includes
+        assignment of intake specialist, stepwise review of source document,
+        extracted values, and validation/lookup results, followed by outcome
+        decision (APPROVED, CORRECTED, REJECTED).
+        Responsible agent: cdi:HITLReviewer (Is_Human_CD = true).
+        Inputs: cdi:IngestedDocument, cdi:ExtractionResult, cdi:ValidationReport.
+        Outputs: reviewed/corrected cdi:ExtractionResult.
+        Maps to IngestionStatusScheme → HITL_PENDING."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:HITLAssignment a owl:Class ;
+    rdfs:subClassOf cdip:HITLReviewStage ;
+    rdfs:label "HITL Assignment"@en ;
+    rdfs:comment """Sub-step where an intake specialist (HITLReviewer) is assigned
+        to the review task. The Reviewer_Agent_ID is linked, status is set
+        to HITL_PENDING, and Started_At_NO is recorded."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:SourceDocumentReview a owl:Class ;
+    rdfs:subClassOf cdip:HITLReviewStage ;
+    rdfs:label "Source Document Review"@en ;
+    rdfs:comment """Sub-step where the reviewer opens and inspects the original
+        IngestedDocument — PDF, image, or email. Reviews page count, DPI,
+        OCR quality per page, and confirms the intake channel."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:ExtractedValuesReview a owl:Class ;
+    rdfs:subClassOf cdip:HITLReviewStage ;
+    rdfs:label "Extracted Values Review"@en ;
+    rdfs:comment """Sub-step where the reviewer inspects ExtractedFields (field name,
+        raw value, normalized value, per-field confidence, extraction method),
+        ExtractedEntities (Person, Organization, Location, Date, Amount,
+        Policy Number, Claim Number), and ExtractedRelationships."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:OutcomeResultsReview a owl:Class ;
+    rdfs:subClassOf cdip:HITLReviewStage ;
+    rdfs:label "Outcome Results Review"@en ;
+    rdfs:comment """Sub-step where the reviewer inspects the ValidationReport
+        (overall PASS/FAIL/WARNING, fields passed vs failed, SHACL
+        conformance status) and LookupResults (match status per system —
+        EXACT/FUZZY/NO_MATCH — for MDM, RefData, Mainframe, including
+        response payloads)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:HITLClassificationReview a owl:Class ;
+    rdfs:subClassOf cdip:HITLReviewStage ;
+    rdfs:label "HITL Classification Review"@en ;
+    rdfs:comment """Specialized HITL sub-step triggered when the AI ClassificationAgent
+        produces a low Classification_Confidence_PC. The reviewer manually
+        assigns the correct document type and standard, then routes the
+        document back through classification."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Downstream Persistence ──────────────────────────────────────
+
+cdip:DownstreamPersistenceStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Downstream Persistence Stage"@en ;
+    rdfs:comment """Stage where validated extraction data is mapped to canonical
+        claims model entities (ins-claims:Claim, ins-claims:Policy,
+        ins-claims:Claimant, ins-claims:ClaimDocument) and staged as pre-claim.
+        Includes claim record update, policy reference update, party
+        record update (MDM-enriched golden records), financial data
+        persistence (reserves, payments, deductibles), ACORD transaction
+        recording, and downstream notifications (adjuster alerts, SLA
+        tracking, workflow triggers).
+        The Source_Request_Processing_ID and source data fields are passed
+        to the downstream claims system along with system table lookup
+        responses to ensure end-to-end traceability from the original
+        intake request through to the claims record.
+        Maps to IngestionStatusScheme → PRE_CLAIM.
+        Cross-domain links:
+          cdi:associatedClaim → ins-claims:Claim
+          cdi:preClaimAs → ins-claims:ClaimDocument"""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Pipeline Completion ─────────────────────────────────────────
+
+cdip:PipelineCompletionStage a owl:Class ;
+    rdfs:subClassOf cdip:ProcessStage ;
+    rdfs:label "Pipeline Completion Stage"@en ;
+    rdfs:comment """Terminal stage where the pipeline run is finalized. Status is
+        set to COMPLETED, FAILED, or PARTIAL. Metrics are captured:
+        Documents_Processed_NO, Documents_Errored_NO,
+        HITL_Escalation_Count_NO, Total_Duration_NO.
+        Maps to PipelineStatusScheme terminal states."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  DECISION GATE CLASSES
+# ════════════════════════════════════════════════════════════════
+#
+# Decision gates represent conditional branching points in the
+# pipeline flow. Each gate evaluates a condition and routes
+# processing to the appropriate downstream stage.
+# ════════════════════════════════════════════════════════════════
+
+cdip:DecisionGate a owl:Class ;
+    rdfs:label "Decision Gate"@en ;
+    rdfs:comment """Abstract base class for conditional branching points in the
+        pipeline. Each gate evaluates a condition (threshold, match status,
+        validation result, security check) and routes to the appropriate
+        downstream stage. Gates are not prov:Activity — they are instantaneous
+        routing decisions within a stage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:SpamSecurityGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "Spam / Security Gate"@en ;
+    rdfs:comment """Evaluates email security: DKIM, SPF, DMARC status and spam
+        score. Routes suspicious emails to quarantine; clean emails proceed
+        to MIME attachment extraction."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:ClassificationConfidenceGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "Classification Confidence Gate"@en ;
+    rdfs:comment """Evaluates Classification_Confidence_PC against threshold.
+        High confidence routes to extraction; low confidence routes to
+        HITL classification review."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:DocumentTypeGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "Document Type Gate"@en ;
+    rdfs:comment """Routes documents based on classification result: ACORD
+        documents to template-based parsing; Non-Standard documents
+        to OCR/LLM/Vision extraction chain."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:LookupMatchGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "Lookup Match Gate"@en ;
+    rdfs:comment """Evaluates lookup match status. Routes EXACT_MATCH to
+        enrichment, FUZZY_MATCH to scored candidate review, and
+        NO_MATCH to data quality flagging. All paths proceed to
+        validation."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:ValidationResultGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "Validation Result Gate"@en ;
+    rdfs:comment """Evaluates ValidationReport overall result. PASS routes to
+        downstream persistence; FAIL/WARNING with Requires_HITL_CD=true
+        routes to HITL review."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:HITLOutcomeGate a owl:Class ;
+    rdfs:subClassOf cdip:DecisionGate ;
+    rdfs:label "HITL Outcome Gate"@en ;
+    rdfs:comment """Evaluates HITL reviewer decision. APPROVED routes to
+        downstream persistence; CORRECTED routes back to validation
+        (feedback loop); REJECTED routes to pipeline failure."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  STATE TRANSITION — IngestionStatusScheme Process Mapping
+# ════════════════════════════════════════════════════════════════
+
+cdip:StateTransition a owl:Class ;
+    rdfs:label "State Transition"@en ;
+    rdfs:comment """Represents a transition between two IngestionStatusScheme
+        states. Each transition is triggered by the completion of a
+        ProcessStage and may be guarded by a DecisionGate condition.
+        Models the document lifecycle state machine:
+          RECEIVED → CLASSIFYING → EXTRACTING → LOOKING_UP →
+          VALIDATING → (HITL_PENDING | VALIDATED) → PRE_CLAIM
+          Any state → FAILED (terminal)"""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  OBJECT PROPERTIES — Process Relationships
+# ════════════════════════════════════════════════════════════════
+
+# ── Stage Sequencing ──
+
+cdip:nextStage a owl:ObjectProperty ;
+    rdfs:label "next stage"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range cdip:ProcessStage ;
+    rdfs:comment """Links a process stage to its next stage in the default
+        (happy path) pipeline sequence (1:1 relationship). Conditional
+        branches are modeled via cdip:conditionalNext."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:conditionalNext a owl:ObjectProperty ;
+    rdfs:label "conditional next"@en ;
+    rdfs:domain cdip:DecisionGate ;
+    rdfs:range cdip:ProcessStage ;
+    rdfs:comment """Links a decision gate to a downstream stage when a specific
+        condition is met (1:N relationship). Used for branching logic
+        (e.g., PASS → persist, FAIL → HITL)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:fallbackStage a owl:ObjectProperty ;
+    rdfs:label "fallback stage"@en ;
+    rdfs:domain cdip:DecisionGate ;
+    rdfs:range cdip:ProcessStage ;
+    rdfs:comment """Links a decision gate to a fallback/error stage when the
+        primary condition is not met (1:1 relationship). E.g., quarantine,
+        HITL, failure."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:feedbackLoop a owl:ObjectProperty ;
+    rdfs:label "feedback loop"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range cdip:ProcessStage ;
+    rdfs:comment """Links a stage back to an earlier stage for re-processing
+        (1:1 relationship). Used for HITL CORRECTED → re-validate and
+        HITL classification review → re-classify loops."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Data Entity ──
+
+cdip:stageInput a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:used ;
+    rdfs:label "stage input"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range prov:Entity ;
+    rdfs:comment """Links a process stage to its input data entity (1:N relationship).
+        The entity is consumed/read by the stage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:stageOutput a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:generated ;
+    rdfs:label "stage output"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range prov:Entity ;
+    rdfs:comment """Links a process stage to its output data entity (1:N relationship).
+        The entity is produced/created by the stage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Agent ──
+
+cdip:responsibleAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf prov:wasAssociatedWith ;
+    rdfs:label "responsible agent"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range cdi:IngestionAgent ;
+    rdfs:comment """Links a process stage to the agent responsible for executing
+        it (N:1 relationship). Inherits from prov:wasAssociatedWith."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Decision Gate ──
+
+cdip:hasDecisionGate a owl:ObjectProperty ;
+    rdfs:label "has decision gate"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range cdip:DecisionGate ;
+    rdfs:comment """Links a process stage to a decision gate that evaluates
+        conditions for branching after the stage completes (1:N relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── State Transition Properties ──
+
+cdip:fromState a owl:ObjectProperty ;
+    rdfs:label "from state"@en ;
+    rdfs:domain cdip:StateTransition ;
+    rdfs:range skos:Concept ;
+    rdfs:comment """The source IngestionStatusScheme state of a transition (1:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:toState a owl:ObjectProperty ;
+    rdfs:label "to state"@en ;
+    rdfs:domain cdip:StateTransition ;
+    rdfs:range skos:Concept ;
+    rdfs:comment """The target IngestionStatusScheme state of a transition (1:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:triggeredByStage a owl:ObjectProperty ;
+    rdfs:label "triggered by stage"@en ;
+    rdfs:domain cdip:StateTransition ;
+    rdfs:range cdip:ProcessStage ;
+    rdfs:comment """The process stage whose completion triggers this state
+        transition (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:guardedByGate a owl:ObjectProperty ;
+    rdfs:label "guarded by gate"@en ;
+    rdfs:domain cdip:StateTransition ;
+    rdfs:range cdip:DecisionGate ;
+    rdfs:comment """Optional decision gate that must evaluate true for the
+        transition to occur (0:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Process ↔ CDI Data Ontology Cross-References ──
+
+cdip:correspondsToActivity a owl:ObjectProperty ;
+    rdfs:label "corresponds to activity"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range prov:Activity ;
+    rdfs:comment """Links a process stage to the corresponding CDI data ontology
+        activity class (1:1 relationship). E.g., ExtractionStage →
+        cdi:ExtractionActivity, ValidationStage → cdi:DataValidation."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:correspondsToStatus a owl:ObjectProperty ;
+    rdfs:label "corresponds to status"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range skos:Concept ;
+    rdfs:comment """Links a process stage to the IngestionStatusScheme concept
+        that is active during this stage (1:1 relationship). E.g.,
+        ExtractionStage → cdi:Ingestion_Extracting."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Specific Agent Type ──
+
+cdip:executedByIntakeAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "executed by intake agent"@en ;
+    rdfs:domain cdip:DataReceptionStage ;
+    rdfs:range cdi:IntakeAgent ;
+    rdfs:comment """Links DataReceptionStage or EmailProcessingStage to the
+        IntakeAgent that receives documents from intake channels
+        (N:1 relationship). IntakeAgent is an AI/automation agent."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:executedByClassificationAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "executed by classification agent"@en ;
+    rdfs:domain cdip:ClassificationStage ;
+    rdfs:range cdi:ClassificationAgent ;
+    rdfs:comment """Links ClassificationStage to the AI ClassificationAgent
+        that determines document type and ACORD conformance
+        (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:executedByExtractionAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "executed by extraction agent"@en ;
+    rdfs:domain cdip:ExtractionStage ;
+    rdfs:range cdi:ExtractionAgent ;
+    rdfs:comment """Links ExtractionStage to the AI ExtractionAgent that
+        extracts structured data from documents using OCR, LLM,
+        Vision, or ACORD template parsing (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:executedByLookupAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "executed by lookup agent"@en ;
+    rdfs:domain cdip:AgentLookupStage ;
+    rdfs:range cdi:LookupAgent ;
+    rdfs:comment """Links AgentLookupStage to the LookupAgent that coordinates
+        queries against external systems (MDM, Reference Data,
+        Mainframe) (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:executedByValidationAgent a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "executed by validation agent"@en ;
+    rdfs:domain cdip:ValidationStage ;
+    rdfs:range cdi:ValidationAgent ;
+    rdfs:comment """Links ValidationStage to the ValidationAgent that performs
+        multi-pass validation (SHACL, business rules, cross-reference)
+        (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:reviewedByHITLReviewer a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "reviewed by HITL reviewer"@en ;
+    rdfs:domain cdip:HITLReviewStage ;
+    rdfs:range cdi:HITLReviewer ;
+    rdfs:comment """Links HITLReviewStage to the human HITLReviewer (intake
+        specialist) who manually reviews and corrects extraction
+        results (N:1 relationship). Is_Human_CD = true."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:orchestratedByPipeline a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:responsibleAgent ;
+    rdfs:label "orchestrated by pipeline"@en ;
+    rdfs:domain cdip:BatchIngestionStage ;
+    rdfs:range cdi:PipelineOrchestrator ;
+    rdfs:comment """Links BatchIngestionStage to the PipelineOrchestrator agent
+        that initializes the pipeline run, creates the IngestionBatch,
+        and coordinates stage sequencing (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Data Entity (Specific Input/Output) ──
+
+cdip:processesDocument a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageInput ;
+    rdfs:label "processes document"@en ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range cdi:IngestedDocument ;
+    rdfs:comment """Links a process stage to the IngestedDocument it processes
+        as input (1:N relationship). Multiple documents may be processed
+        in a single batch stage."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:processesEmailMessage a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageInput ;
+    rdfs:label "processes email message"@en ;
+    rdfs:domain cdip:EmailProcessingStage ;
+    rdfs:range cdi:EmailMessage ;
+    rdfs:comment """Links EmailProcessingStage to the EmailMessage entity it
+        processes, including RFC 5322 metadata extraction and MIME
+        attachment parsing (1:N relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:producesClassification a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageOutput ;
+    rdfs:label "produces classification"@en ;
+    rdfs:domain cdip:ClassificationStage ;
+    rdfs:range cdi:DocumentClassification ;
+    rdfs:comment """Links ClassificationStage to the DocumentClassification
+        result it produces (1:N relationship). Each document receives
+        a classification with type, standard, and confidence."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:producesExtractionResult a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageOutput ;
+    rdfs:label "produces extraction result"@en ;
+    rdfs:domain cdip:ExtractionStage ;
+    rdfs:range cdi:ExtractionResult ;
+    rdfs:comment """Links ExtractionStage to the ExtractionResult entity it
+        produces (1:N relationship). Each result contains ExtractedFields,
+        ExtractedEntities, and ExtractedRelationships."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:producesLookupResult a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageOutput ;
+    rdfs:label "produces lookup result"@en ;
+    rdfs:domain cdip:AgentLookupStage ;
+    rdfs:range cdi:LookupResult ;
+    rdfs:comment """Links AgentLookupStage to the LookupResult entities it
+        produces (1:N relationship). Each lookup against MDM, RefData,
+        or Mainframe produces a separate result."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:producesValidationReport a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageOutput ;
+    rdfs:label "produces validation report"@en ;
+    rdfs:domain cdip:ValidationStage ;
+    rdfs:range cdi:ValidationReport ;
+    rdfs:comment """Links ValidationStage to the ValidationReport entity it
+        produces (1:1 relationship). Contains per-field PASS/FAIL/WARNING
+        and HITL recommendation flag."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:reviewsExtractionResult a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageInput ;
+    rdfs:label "reviews extraction result"@en ;
+    rdfs:domain cdip:HITLReviewStage ;
+    rdfs:range cdi:ExtractionResult ;
+    rdfs:comment """Links HITLReviewStage to the ExtractionResult entity being
+        reviewed (1:1 relationship). The reviewer inspects and may
+        correct extracted fields and entities."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:reviewsValidationReport a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageInput ;
+    rdfs:label "reviews validation report"@en ;
+    rdfs:domain cdip:HITLReviewStage ;
+    rdfs:range cdi:ValidationReport ;
+    rdfs:comment """Links HITLReviewStage to the ValidationReport entity being
+        reviewed (1:1 relationship). The reviewer inspects validation
+        results and lookup outcomes."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:createsIngestionBatch a owl:ObjectProperty ;
+    rdfs:subPropertyOf cdip:stageOutput ;
+    rdfs:label "creates ingestion batch"@en ;
+    rdfs:domain cdip:BatchIngestionStage ;
+    rdfs:range cdi:IngestionBatch ;
+    rdfs:comment """Links BatchIngestionStage to the IngestionBatch entity it
+        creates (1:N relationship). Each pipeline run initializes one
+        or more batches."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ External System ──
+
+cdip:queriesMDMSystem a owl:ObjectProperty ;
+    rdfs:label "queries MDM system"@en ;
+    rdfs:domain cdip:MDMLookupStep ;
+    rdfs:range cdi:MDMSystem ;
+    rdfs:comment """Links MDMLookupStep to the MDMSystem external system it
+        queries for golden record matching on policyholder, claimant,
+        and party identity resolution (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:queriesReferenceDataSystem a owl:ObjectProperty ;
+    rdfs:label "queries reference data system"@en ;
+    rdfs:domain cdip:ReferenceDataLookupStep ;
+    rdfs:range cdi:ReferenceDataSystem ;
+    rdfs:comment """Links ReferenceDataLookupStep to the ReferenceDataSystem
+        external system it queries for code tables, LOB codes,
+        coverage types, and ACORD field mappings (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:queriesMainframeSystem a owl:ObjectProperty ;
+    rdfs:label "queries mainframe system"@en ;
+    rdfs:domain cdip:MainframeLookupStep ;
+    rdfs:range cdi:MainframeSystem ;
+    rdfs:comment """Links MainframeLookupStep to the MainframeSystem legacy
+        system it queries for policy verification, claim history,
+        billing status, and coverage confirmation (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+# ── Stage ↔ Cross-Domain Claim Model ──
+
+cdip:persistsToClaim a owl:ObjectProperty ;
+    rdfs:label "persists to claim"@en ;
+    rdfs:domain cdip:DownstreamPersistenceStage ;
+    rdfs:range ins-claims:Claim ;
+    rdfs:comment """Links DownstreamPersistenceStage to the canonical
+        ins-claims:Claim entity that receives the validated extraction
+        data (1:N relationship). Creates or updates the claim record."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:persistsToClaimDocument a owl:ObjectProperty ;
+    rdfs:label "persists to claim document"@en ;
+    rdfs:domain cdip:DownstreamPersistenceStage ;
+    rdfs:range ins-claims:ClaimDocument ;
+    rdfs:comment """Links DownstreamPersistenceStage to the canonical
+        ins-claims:ClaimDocument entity staged as pre-claim
+        (1:N relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:passesSourceTracking a owl:ObjectProperty ;
+    rdfs:label "passes source tracking"@en ;
+    rdfs:domain cdip:DownstreamPersistenceStage ;
+    rdfs:range cdip:ClaimIntakeRequest ;
+    rdfs:comment """Links DownstreamPersistenceStage to the ClaimIntakeRequest
+        whose Source_Request_Processing_ID, source data fields, and
+        system table lookup responses are passed to the downstream
+        claims system for end-to-end traceability (N:1 relationship).
+        Ensures the claims system receives the original submission
+        context alongside the validated extraction data."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:queriesSystemTable a owl:ObjectProperty ;
+    rdfs:label "queries system table"@en ;
+    rdfs:domain cdip:SystemTableLookupStep ;
+    rdfs:range cdi:ExternalSystem ;
+    rdfs:comment """Links SystemTableLookupStep to the internal system table
+        (ExternalSystem with System_Type_CD=SYSTEM_TABLE) it queries
+        to capture source request context, resolve source data fields,
+        and record system table responses (N:1 relationship)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  DATATYPE PROPERTIES
+# ════════════════════════════════════════════════════════════════
+
+cdip:stageOrder a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range xsd:integer ;
+    rdfs:label "stage order"@en ;
+    rdfs:comment """Ordinal position of this stage in the default pipeline
+        sequence (1-based). Used for sorting and display."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:stageName a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range xsd:string ;
+    rdfs:label "stage name"@en ;
+    rdfs:comment "Human-readable name of the process stage."@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:stageDescription a owl:DatatypeProperty ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range xsd:string ;
+    rdfs:label "stage description"@en ;
+    rdfs:comment "Detailed description of what occurs during this stage."@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:isConditional a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ProcessStage ;
+    rdfs:range xsd:boolean ;
+    rdfs:label "is conditional"@en ;
+    rdfs:comment """Whether this stage is conditionally entered (true for
+        HITL review stages) vs. always executed."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:gateCondition a owl:DatatypeProperty ;
+    rdfs:domain cdip:DecisionGate ;
+    rdfs:range xsd:string ;
+    rdfs:label "gate condition"@en ;
+    rdfs:comment """Human-readable description of the condition evaluated at
+        this decision gate (e.g., 'confidence >= 0.85',
+        'overall_result == PASS')."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:gateThreshold a owl:DatatypeProperty ;
+    rdfs:domain cdip:DecisionGate ;
+    rdfs:range xsd:decimal ;
+    rdfs:label "gate threshold"@en ;
+    rdfs:comment """Numeric threshold value for confidence/score-based gates.
+        E.g., 0.85 for classification confidence threshold."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  SKOS CONCEPT SCHEME — HITL Review Outcome
+# ════════════════════════════════════════════════════════════════
+
+cdip:HITLOutcomeScheme a skos:ConceptScheme ;
+    rdfs:label "HITL Review Outcome Scheme"@en ;
+    skos:definition """Controlled vocabulary for Human-in-the-Loop review
+        outcomes. Determines post-review routing."""@en ;
+    skos:hasTopConcept cdip:Outcome_Approved , cdip:Outcome_Corrected ,
+        cdip:Outcome_Rejected .
+
+cdip:Outcome_Approved a skos:Concept ;
+    skos:prefLabel "Approved"@en ;
+    skos:notation "APPROVED" ;
+    skos:definition """Data confirmed correct by reviewer. No corrections needed.
+        Review_Outcome_CD = 1. Fields_Corrected_NO = 0. Routes to
+        downstream persistence."""@en ;
+    skos:inScheme cdip:HITLOutcomeScheme .
+
+cdip:Outcome_Corrected a skos:Concept ;
+    skos:prefLabel "Corrected"@en ;
+    skos:notation "CORRECTED" ;
+    skos:definition """Reviewer edited fields: fixed raw/normalized values,
+        reassigned entity types, overrode lookup matches, added review notes.
+        Review_Outcome_CD = 2. Fields_Corrected_NO > 0. Updated
+        ExtractionResult generated (prov:generated). Routes back to
+        validation for re-validation (feedback loop)."""@en ;
+    skos:inScheme cdip:HITLOutcomeScheme .
+
+cdip:Outcome_Rejected a skos:Concept ;
+    skos:prefLabel "Rejected"@en ;
+    skos:notation "REJECTED" ;
+    skos:definition """Document deemed unprocessable: illegible scan, bad OCR,
+        wrong document type, duplicate submission. Review_Outcome_CD = 3.
+        Review_Notes_TX captures reason. Status → FAILED. Routes to
+        pipeline failure."""@en ;
+    skos:inScheme cdip:HITLOutcomeScheme .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  SKOS CONCEPT SCHEME — Process Layer
+# ════════════════════════════════════════════════════════════════
+
+cdip:ProcessLayerScheme a skos:ConceptScheme ;
+    rdfs:label "Process Layer Scheme"@en ;
+    skos:definition """Maps process stages to the 5-layer CDI architecture."""@en ;
+    skos:hasTopConcept cdip:Layer_L1_Reception , cdip:Layer_L2_Ingestion ,
+        cdip:Layer_L3_Lookup , cdip:Layer_L4_Extraction , cdip:Layer_L5_Persistence .
+
+cdip:Layer_L1_Reception a skos:Concept ;
+    skos:prefLabel "L1 - Data Reception"@en ;
+    skos:notation "L1" ;
+    skos:definition "Document reception from intake channels. Email processing and blob storage."@en ;
+    skos:inScheme cdip:ProcessLayerScheme .
+
+cdip:Layer_L2_Ingestion a skos:Concept ;
+    skos:prefLabel "L2 - Batch Ingestion"@en ;
+    skos:notation "L2" ;
+    skos:definition "Batch creation, pipeline run initialization, document registration."@en ;
+    skos:inScheme cdip:ProcessLayerScheme .
+
+cdip:Layer_L3_Lookup a skos:Concept ;
+    skos:prefLabel "L3 - Agent Lookups"@en ;
+    skos:notation "L3" ;
+    skos:definition "MDM, Reference Data, and Mainframe system lookups."@en ;
+    skos:inScheme cdip:ProcessLayerScheme .
+
+cdip:Layer_L4_Extraction a skos:Concept ;
+    skos:prefLabel "L4 - Extraction & Validation"@en ;
+    skos:notation "L4" ;
+    skos:definition "Classification, extraction, validation, and HITL review."@en ;
+    skos:inScheme cdip:ProcessLayerScheme .
+
+cdip:Layer_L5_Persistence a skos:Concept ;
+    skos:prefLabel "L5 - Downstream Persistence"@en ;
+    skos:notation "L5" ;
+    skos:definition "Canonical model persistence and downstream notifications."@en ;
+    skos:inScheme cdip:ProcessLayerScheme .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  SHACL SHAPES — Process Validation
+# ════════════════════════════════════════════════════════════════
+
+cdip:ProcessStageShape a sh:NodeShape ;
+    sh:targetClass cdip:ProcessStage ;
+    sh:closed false ;
+    sh:severity sh:Warning ;
+    sh:property [
+        sh:path cdip:stageName ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "Every process stage must have a name."@en
+    ] ;
+    sh:property [
+        sh:path cdip:stageOrder ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:integer ;
+        sh:minInclusive 1 ;
+        sh:message "Every process stage must have a positive ordinal order."@en
+    ] ;
+    sh:property [
+        sh:path cdip:responsibleAgent ;
+        sh:minCount 1 ;
+        sh:class cdi:IngestionAgent ;
+        sh:message "Every process stage must have at least one responsible agent."@en
+    ] .
+
+cdip:DecisionGateShape a sh:NodeShape ;
+    sh:targetClass cdip:DecisionGate ;
+    sh:closed false ;
+    sh:severity sh:Warning ;
+    sh:property [
+        sh:path cdip:gateCondition ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "Every decision gate must have a condition description."@en
+    ] ;
+    sh:property [
+        sh:path cdip:conditionalNext ;
+        sh:minCount 1 ;
+        sh:message "Every decision gate must have at least one conditional next stage."@en
+    ] .
+
+cdip:StateTransitionShape a sh:NodeShape ;
+    sh:targetClass cdip:StateTransition ;
+    sh:closed false ;
+    sh:severity sh:Violation ;
+    sh:property [
+        sh:path cdip:fromState ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "State transition must have exactly one source state."@en
+    ] ;
+    sh:property [
+        sh:path cdip:toState ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "State transition must have exactly one target state."@en
+    ] ;
+    sh:property [
+        sh:path cdip:triggeredByStage ;
+        sh:minCount 1 ;
+        sh:message "State transition must be triggered by a process stage."@en
+    ] .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  INSTANCE DATA — Default Pipeline Flow
+# ════════════════════════════════════════════════════════════════
+#
+# Defines the canonical ("happy path") pipeline stage sequence
+# and cross-references to CDI data ontology entities.
+# ════════════════════════════════════════════════════════════════
+
+# ── Stage Instances ──
+
+cdip:stage-reception a cdip:DataReceptionStage ;
+    cdip:stageName "Data Reception" ;
+    cdip:stageOrder 1 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_Received ;
+    cdip:nextStage cdip:stage-email-processing ;
+    cdip:executedByIntakeAgent cdi:IntakeAgent ;
+    cdip:processesDocument cdi:IngestedDocument ;
+    rdfs:comment "Documents arrive from intake channels. Agent: IntakeAgent."@en .
+
+cdip:stage-email-processing a cdip:EmailProcessingStage ;
+    cdip:stageName "Email Processing" ;
+    cdip:stageOrder 2 ;
+    cdip:isConditional false ;
+    cdip:hasDecisionGate cdip:gate-spam-security ;
+    cdip:nextStage cdip:stage-blob-storage ;
+    cdip:executedByIntakeAgent cdi:IntakeAgent ;
+    cdip:processesEmailMessage cdi:EmailMessage ;
+    rdfs:comment "Email metadata captured, security checked, MIME extracted. Agent: IntakeAgent."@en .
+
+cdip:stage-blob-storage a cdip:BlobStorageStage ;
+    cdip:stageName "Blob Storage" ;
+    cdip:stageOrder 3 ;
+    cdip:isConditional false ;
+    cdip:nextStage cdip:stage-batch-ingestion ;
+    cdip:executedByIntakeAgent cdi:IntakeAgent ;
+    cdip:stageInput cdi:DocumentAttachment ;
+    rdfs:comment "Files uploaded to blob, metadata registered. Agent: IntakeAgent. Storage: Azure Blob."@en .
+
+cdip:stage-batch-ingestion a cdip:BatchIngestionStage ;
+    cdip:stageName "Batch Ingestion" ;
+    cdip:stageOrder 4 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_Received ;
+    cdip:nextStage cdip:stage-classification ;
+    cdip:orchestratedByPipeline cdi:PipelineOrchestrator ;
+    cdip:createsIngestionBatch cdi:IngestionBatch ;
+    cdip:processesDocument cdi:IngestedDocument ;
+    rdfs:comment "Batch created, pipeline run initialized, documents registered. Agent: PipelineOrchestrator."@en .
+
+cdip:stage-classification a cdip:ClassificationStage ;
+    cdip:stageName "Classification" ;
+    cdip:stageOrder 5 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_Classifying ;
+    cdip:correspondsToActivity cdi:DocumentClassification ;
+    cdip:hasDecisionGate cdip:gate-classification-confidence ;
+    cdip:hasDecisionGate cdip:gate-document-type ;
+    cdip:nextStage cdip:stage-extraction ;
+    cdip:executedByClassificationAgent cdi:ClassificationAgent ;
+    cdip:processesDocument cdi:IngestedDocument ;
+    cdip:producesClassification cdi:DocumentClassification ;
+    rdfs:comment "AI classifies document type and ACORD conformance. Agent: ClassificationAgent."@en .
+
+cdip:stage-extraction a cdip:ExtractionStage ;
+    cdip:stageName "Extraction" ;
+    cdip:stageOrder 6 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_Extracting ;
+    cdip:nextStage cdip:stage-agent-lookup ;
+    cdip:executedByExtractionAgent cdi:ExtractionAgent ;
+    cdip:processesDocument cdi:IngestedDocument ;
+    cdip:producesExtractionResult cdi:ExtractionResult ;
+    rdfs:comment "Structured data extracted via ACORD templates or AI models. Agent: ExtractionAgent."@en .
+
+cdip:stage-agent-lookup a cdip:AgentLookupStage ;
+    cdip:stageName "Agent Lookup" ;
+    cdip:stageOrder 7 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_LookingUp ;
+    cdip:hasDecisionGate cdip:gate-lookup-match ;
+    cdip:nextStage cdip:stage-validation ;
+    cdip:executedByLookupAgent cdi:LookupAgent ;
+    cdip:stageInput cdi:ExtractionResult ;
+    cdip:producesLookupResult cdi:LookupResult ;
+    rdfs:comment "External system lookups for validation and enrichment. Agent: LookupAgent."@en .
+
+cdip:stage-validation a cdip:ValidationStage ;
+    cdip:stageName "Validation" ;
+    cdip:stageOrder 8 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_Validating ;
+    cdip:correspondsToActivity cdi:DataValidation ;
+    cdip:hasDecisionGate cdip:gate-validation-result ;
+    cdip:nextStage cdip:stage-downstream ;
+    cdip:executedByValidationAgent cdi:ValidationAgent ;
+    cdip:stageInput cdi:ExtractionResult ;
+    cdip:stageInput cdi:LookupResult ;
+    cdip:producesValidationReport cdi:ValidationReport ;
+    rdfs:comment "Multi-pass validation: SHACL, business rules, cross-reference. Agent: ValidationAgent."@en .
+
+cdip:stage-hitl-review a cdip:HITLReviewStage ;
+    cdip:stageName "HITL Review" ;
+    cdip:stageOrder 9 ;
+    cdip:isConditional true ;
+    cdip:correspondsToStatus cdi:Ingestion_HITLPending ;
+    cdip:correspondsToActivity cdi:HITLReview ;
+    cdip:hasDecisionGate cdip:gate-hitl-outcome ;
+    cdip:feedbackLoop cdip:stage-validation ;
+    cdip:reviewedByHITLReviewer cdi:HITLReviewer ;
+    cdip:reviewsExtractionResult cdi:ExtractionResult ;
+    cdip:reviewsValidationReport cdi:ValidationReport ;
+    cdip:processesDocument cdi:IngestedDocument ;
+    rdfs:comment "Human review when automation confidence is insufficient. Agent: HITLReviewer (human). HITL context."@en .
+
+cdip:stage-downstream a cdip:DownstreamPersistenceStage ;
+    cdip:stageName "Downstream Persistence" ;
+    cdip:stageOrder 10 ;
+    cdip:isConditional false ;
+    cdip:correspondsToStatus cdi:Ingestion_PreClaim ;
+    cdip:nextStage cdip:stage-completion ;
+    cdip:orchestratedByPipeline cdi:PipelineOrchestrator ;
+    cdip:stageInput cdi:ExtractionResult ;
+    cdip:persistsToClaim ins-claims:Claim ;
+    cdip:persistsToClaimDocument ins-claims:ClaimDocument ;
+    cdip:passesSourceTracking cdip:ClaimIntakeRequest ;
+    rdfs:comment "Validated data staged as pre-claim in canonical claims model. Source_Request_Processing_ID and source data fields passed to claims system. Agent: PipelineOrchestrator."@en .
+
+cdip:stage-completion a cdip:PipelineCompletionStage ;
+    cdip:stageName "Pipeline Completion" ;
+    cdip:stageOrder 11 ;
+    cdip:isConditional false ;
+    cdip:orchestratedByPipeline cdi:PipelineOrchestrator ;
+    rdfs:comment "Pipeline finalized with metrics and status. Agent: PipelineOrchestrator."@en .
+
+
+# ── Decision Gate Instances ──
+
+cdip:gate-spam-security a cdip:SpamSecurityGate ;
+    cdip:gateCondition "DKIM=PASS AND SPF=PASS AND spamScore < threshold" ;
+    cdip:conditionalNext cdip:stage-blob-storage ;
+    rdfs:comment "Clean emails proceed; suspicious quarantined."@en .
+
+cdip:gate-classification-confidence a cdip:ClassificationConfidenceGate ;
+    cdip:gateCondition "classificationConfidence >= confidenceThreshold" ;
+    cdip:gateThreshold "0.85"^^xsd:decimal ;
+    cdip:conditionalNext cdip:stage-extraction ;
+    cdip:fallbackStage cdip:stage-hitl-review ;
+    rdfs:comment "High confidence extracts; low confidence goes to HITL."@en .
+
+cdip:gate-document-type a cdip:DocumentTypeGate ;
+    cdip:gateCondition "documentStandard == ACORD | NON_STANDARD" ;
+    cdip:conditionalNext cdip:stage-extraction ;
+    rdfs:comment "Routes ACORD to template parsing, non-standard to AI."@en .
+
+cdip:gate-lookup-match a cdip:LookupMatchGate ;
+    cdip:gateCondition "matchStatus in {EXACT_MATCH, FUZZY_MATCH, NO_MATCH}" ;
+    cdip:conditionalNext cdip:stage-validation ;
+    rdfs:comment "All match outcomes proceed to validation."@en .
+
+cdip:gate-validation-result a cdip:ValidationResultGate ;
+    cdip:gateCondition "overallResult == PASS" ;
+    cdip:conditionalNext cdip:stage-downstream ;
+    cdip:fallbackStage cdip:stage-hitl-review ;
+    rdfs:comment "PASS goes downstream; FAIL/WARNING goes to HITL."@en .
+
+cdip:gate-hitl-outcome a cdip:HITLOutcomeGate ;
+    cdip:gateCondition "reviewOutcome in {APPROVED, CORRECTED, REJECTED}" ;
+    cdip:conditionalNext cdip:stage-downstream ;
+    cdip:fallbackStage cdip:stage-validation ;
+    rdfs:comment "APPROVED persists; CORRECTED re-validates; REJECTED fails."@en .
+
+
+# ── State Transition Instances ──
+
+cdip:transition-received-to-classifying a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Received ;
+    cdip:toState cdi:Ingestion_Classifying ;
+    cdip:triggeredByStage cdip:stage-batch-ingestion ;
+    rdfs:comment "Document registered → classification begins."@en .
+
+cdip:transition-classifying-to-extracting a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Classifying ;
+    cdip:toState cdi:Ingestion_Extracting ;
+    cdip:triggeredByStage cdip:stage-classification ;
+    cdip:guardedByGate cdip:gate-classification-confidence ;
+    rdfs:comment "Classification complete with sufficient confidence."@en .
+
+cdip:transition-extracting-to-lookingup a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Extracting ;
+    cdip:toState cdi:Ingestion_LookingUp ;
+    cdip:triggeredByStage cdip:stage-extraction ;
+    rdfs:comment "Extraction complete → lookups begin."@en .
+
+cdip:transition-lookingup-to-validating a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_LookingUp ;
+    cdip:toState cdi:Ingestion_Validating ;
+    cdip:triggeredByStage cdip:stage-agent-lookup ;
+    rdfs:comment "Lookups complete → validation begins."@en .
+
+cdip:transition-validating-to-hitlpending a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Validating ;
+    cdip:toState cdi:Ingestion_HITLPending ;
+    cdip:triggeredByStage cdip:stage-validation ;
+    cdip:guardedByGate cdip:gate-validation-result ;
+    rdfs:comment "Validation FAIL/WARNING → HITL review required."@en .
+
+cdip:transition-validating-to-validated a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Validating ;
+    cdip:toState cdi:Ingestion_Validated ;
+    cdip:triggeredByStage cdip:stage-validation ;
+    cdip:guardedByGate cdip:gate-validation-result ;
+    rdfs:comment "Validation PASS → data validated."@en .
+
+cdip:transition-hitlpending-to-validated a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_HITLPending ;
+    cdip:toState cdi:Ingestion_Validated ;
+    cdip:triggeredByStage cdip:stage-hitl-review ;
+    cdip:guardedByGate cdip:gate-hitl-outcome ;
+    rdfs:comment "HITL APPROVED → data validated."@en .
+
+cdip:transition-hitlpending-to-validating a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_HITLPending ;
+    cdip:toState cdi:Ingestion_Validating ;
+    cdip:triggeredByStage cdip:stage-hitl-review ;
+    cdip:guardedByGate cdip:gate-hitl-outcome ;
+    rdfs:comment "HITL CORRECTED → re-validate feedback loop."@en .
+
+cdip:transition-hitlpending-to-failed a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_HITLPending ;
+    cdip:toState cdi:Ingestion_Failed ;
+    cdip:triggeredByStage cdip:stage-hitl-review ;
+    cdip:guardedByGate cdip:gate-hitl-outcome ;
+    rdfs:comment "HITL REJECTED → document processing failed."@en .
+
+cdip:transition-validated-to-pre-claim a cdip:StateTransition ;
+    cdip:fromState cdi:Ingestion_Validated ;
+    cdip:toState cdi:Ingestion_PreClaim ;
+    cdip:triggeredByStage cdip:stage-downstream ;
+    rdfs:comment "Validated data staged as pre-claim in canonical model."@en .
+
+
+# ════════════════════════════════════════════════════════════════
+# ██  CLAIM INTAKE REQUEST — Upstream Submission Linkage
+# ════════════════════════════════════════════════════════════════
+#
+# Gap Analysis (2026-02-08):
+#   The CDI pipeline previously had NO dedicated class or property
+#   to capture the Claim Intake Request ID — the upstream submission
+#   identifier from the main claim submission process (CRPS portal,
+#   API, or agent-initiated FNOL).
+#
+#   Existing cross-domain links:
+#     cdi:associatedClaim → ins-claims:Claim (tentative, post-extraction)
+#     cdi:preClaimAs → ins-claims:ClaimDocument (post-validation)
+#     IngestedDocument.Claim_Reference_TX (free-text, untyped)
+#
+#   These link to the resolved CLAIM entity but NOT to the original
+#   submission REQUEST that initiated the claims process. The Claim
+#   Intake Request carries the submission ID, channel, timestamp,
+#   submitter identity, and submission status — metadata essential
+#   for end-to-end traceability from intake through ingestion to
+#   the canonical claims record.
+#
+#   Resolution: Added cdip:ClaimIntakeRequest class with properties
+#   for request ID, submission channel, timestamp, status, and
+#   cross-domain links to IngestionBatch, ins-claims:Claim, and
+#   ins-claims:Party.
+# ════════════════════════════════════════════════════════════════
+
+cdip:ClaimIntakeRequest a owl:Class ;
+    rdfs:subClassOf prov:Entity ;
+    rdfs:label "Claim Intake Request"@en ;
+    rdfs:comment """Represents the upstream claim submission / FNOL (First Notice
+        of Loss) request that originates from the main claim submission
+        process. This is the request record from CRPS (Claim booking system),
+        the web portal, mobile app, or API integration that triggers document
+        ingestion. Carries the unique submission request ID, submission channel,
+        timestamp, submitter identity, and request status.
+        Links to:
+          - cdi:IngestionBatch via cdip:originatedFromRequest (batch ← request)
+          - ins-claims:Claim via cdip:requestForClaim (request → claim)
+          - ins-claims:Party via cdip:submitterParty (who submitted)
+        Lifecycle:
+          Created when a claim submission is initiated upstream.
+          Updated to ACCEPTED when CDI pipeline successfully persists
+          validated data to the canonical claims model.
+          Updated to REJECTED if all documents in the submission fail."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Claim Intake Request — Datatype Properties ──
+
+cdip:intakeRequestId a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:string ;
+    rdfs:label "intake request ID"@en ;
+    rdfs:comment """Unique identifier for the claim intake request / submission.
+        UUID v4 format. Assigned by the upstream claim submission system
+        (CRPS, portal, API). Immutable. Used as correlation key to trace
+        documents from submission through ingestion to canonical claim."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:sourceRequestProcessingId a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:string ;
+    rdfs:label "source request processing ID"@en ;
+    rdfs:comment """Unique processing identifier for the source request within
+        the CDI pipeline. UUID v4 format. Assigned when the
+        ClaimIntakeRequest is resolved at cdip:BatchIngestionStage.
+        Propagated through all pipeline stages (IngestionBatch,
+        IngestedDocument, ExtractionResult, LookupResult,
+        PreClaimRecord, DownstreamDispatchLog) for end-to-end
+        traceability. Passed to the downstream claims system at
+        cdip:DownstreamPersistenceStage as a correlation key."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:sourceDataFields a owl:DatatypeProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:string ;
+    rdfs:label "source data fields"@en ;
+    rdfs:comment """JSON payload containing source data fields from the
+        upstream submission system. Includes: loss description summary,
+        reported cause of loss, estimated claim amount, insured party
+        name, policy number reference, submission metadata, and any
+        preliminary data captured at the point of submission. These
+        fields are carried through the pipeline and included in the
+        downstream dispatch to the claims system. Structured as
+        rdf:JSON."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:submissionChannel a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:string ;
+    rdfs:label "submission channel"@en ;
+    rdfs:comment """Channel through which the claim was submitted upstream.
+        Values: PHONE, WEBSITE, MOBILE, AGENT, EMAIL, API.
+        Distinct from cdi:IntakeChannelScheme (which tracks the document
+        ingestion channel). A single claim submission via WEBSITE may
+        generate documents ingested via EMAIL and PORTAL channels."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:submissionTimestamp a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:dateTime ;
+    rdfs:label "submission timestamp"@en ;
+    rdfs:comment """Date and time when the claim intake request was submitted
+        upstream. ISO 8601 format. Corresponds to the FNOL timestamp.
+        May differ from cdi:receivedTimestamp on IngestedDocument
+        (which records when the document entered the CDI pipeline)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:submissionDetails a owl:DatatypeProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range xsd:string ;
+    rdfs:label "submission details"@en ;
+    rdfs:comment """Free-text or rdf:JSON payload containing additional details
+        from the main claim submission completion. May include:
+        loss description summary, reported cause of loss, estimated
+        claim amount, insured party name, policy number reference,
+        and any preliminary data captured at the point of submission.
+        Structured as rdf:JSON when available."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Claim Intake Request — Object Properties ──
+
+cdip:submissionStatus a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range skos:Concept ;
+    rdfs:label "submission status"@en ;
+    rdfs:comment """Status of the claim intake request within the CDI pipeline
+        context (1:1 relationship). Values from cdip:SubmissionStatusScheme:
+        PENDING — request received, documents being processed
+        ACCEPTED — all documents validated and staged as pre-claim
+        PARTIAL — some documents staged, others failed
+        REJECTED — all documents failed processing"""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:originatedFromRequest a owl:ObjectProperty ;
+    rdfs:label "originated from request"@en ;
+    rdfs:domain cdi:IngestionBatch ;
+    rdfs:range cdip:ClaimIntakeRequest ;
+    rdfs:comment """Links an IngestionBatch to the upstream ClaimIntakeRequest
+        that initiated the document submission (N:1 relationship). A single
+        intake request may generate one or more batches (e.g., initial
+        documents plus supplemental documents). Set at
+        cdip:BatchIngestionStage when the batch is correlated with an
+        upstream submission ID."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:requestForClaim a owl:ObjectProperty ;
+    rdfs:label "request for claim"@en ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range ins-claims:Claim ;
+    rdfs:comment """Links the claim intake request to the canonical claim record
+        in ins-claims (1:1 relationship). Populated when the CDI pipeline
+        resolves the extracted claim reference to a specific
+        ins-claims:Claim entity (post-extraction at
+        cdip:AgentLookupStage or post-validation at
+        cdip:DownstreamPersistenceStage)."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+cdip:submitterParty a owl:ObjectProperty ;
+    rdfs:label "submitter party"@en ;
+    rdfs:domain cdip:ClaimIntakeRequest ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment """Links the claim intake request to the party who submitted it
+        (1:1 relationship). May be an ins-claims:NaturalPerson (claimant,
+        agent) or ins-claims:Organization (broker, TPA). Resolved from the
+        upstream submission system's user identity."""@en ;
+    rdfs:isDefinedBy cdip: .
+
+
+# ── Claim Intake Request — SKOS Concept Scheme ──
+
+cdip:SubmissionStatusScheme a skos:ConceptScheme ;
+    rdfs:label "Submission Status Scheme"@en ;
+    skos:definition """Controlled vocabulary for claim intake request submission
+        status within the CDI pipeline context."""@en ;
+    skos:hasTopConcept cdip:Submission_Pending ,
+        cdip:Submission_Accepted ,
+        cdip:Submission_Partial ,
+        cdip:Submission_Rejected .
+
+cdip:Submission_Pending a skos:Concept ;
+    skos:prefLabel "Pending"@en ;
+    skos:notation "PENDING" ;
+    skos:definition """Claim intake request received; documents are being processed
+        through the CDI pipeline. Initial status."""@en ;
+    skos:inScheme cdip:SubmissionStatusScheme .
+
+cdip:Submission_Accepted a skos:Concept ;
+    skos:prefLabel "Accepted"@en ;
+    skos:notation "ACCEPTED" ;
+    skos:definition """All documents from the intake request have been validated
+        and staged as pre-claim in the canonical claims model. Terminal success."""@en ;
+    skos:inScheme cdip:SubmissionStatusScheme .
+
+cdip:Submission_Partial a skos:Concept ;
+    skos:prefLabel "Partial"@en ;
+    skos:notation "PARTIAL" ;
+    skos:definition """Some documents from the intake request were staged as pre-claim
+        successfully, but others failed or are still pending."""@en ;
+    skos:inScheme cdip:SubmissionStatusScheme .
+
+cdip:Submission_Rejected a skos:Concept ;
+    skos:prefLabel "Rejected"@en ;
+    skos:notation "REJECTED" ;
+    skos:definition """All documents from the intake request failed processing.
+        Terminal failure. Requires manual triage or resubmission."""@en ;
+    skos:inScheme cdip:SubmissionStatusScheme .
+
+
+# ── Claim Intake Request — SHACL Shape ──
+
+cdip:ClaimIntakeRequestShape a sh:NodeShape ;
+    sh:targetClass cdip:ClaimIntakeRequest ;
+    sh:closed false ;
+    sh:severity sh:Violation ;
+    sh:property [
+        sh:path cdip:intakeRequestId ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" ;
+        sh:message "Claim intake request must have exactly one request ID in UUID format."@en
+    ] ;
+    sh:property [
+        sh:path cdip:submissionTimestamp ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:dateTime ;
+        sh:message "Claim intake request must have a submission timestamp."@en
+    ] ;
+    sh:property [
+        sh:path cdip:submissionStatus ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:message "Claim intake request must have a submission status."@en
+    ] ;
+    sh:property [
+        sh:path cdip:submissionChannel ;
+        sh:minCount 1 ; sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "Claim intake request must have a submission channel."@en
+    ] .
+
+
+# ── Claim Intake Request — Example Instance ──
+
+cdip:intake-request-001 a cdip:ClaimIntakeRequest ;
+    cdip:intakeRequestId "a1b2c3d4-e5f6-7890-abcd-ef1234567890" ;
+    cdip:sourceRequestProcessingId "f1e2d3c4-b5a6-7890-dcba-fedcba987654" ;
+    cdip:submissionChannel "WEBSITE" ;
+    cdip:submissionTimestamp "2026-02-07T10:30:00Z"^^xsd:dateTime ;
+    cdip:submissionStatus cdip:Submission_Pending ;
+    cdip:sourceDataFields """{
+        \"lossDescription\": \"Warehouse fire caused by electrical fault\",
+        \"reportedCause\": \"FIRE\",
+        \"estimatedAmount\": 750000.00,
+        \"insuredName\": \"Acme Industrial Holdings LLC\",
+        \"policyReference\": \"CPN-98765\",
+        \"submitterEmail\": \"claims@acmeindustrial.com\",
+        \"submitterPhone\": \"+1-555-0100\",
+        \"lossLocation\": \"1234 Industrial Blvd, Houston TX 77001\"
+    }"""^^xsd:string ;
+    cdip:submissionDetails """{
+        \"lossDescription\": \"Warehouse fire caused by electrical fault\",
+        \"reportedCause\": \"FIRE\",
+        \"estimatedAmount\": 750000.00,
+        \"insuredName\": \"Acme Industrial Holdings LLC\",
+        \"policyReference\": \"CPN-98765\"
+    }"""^^xsd:string ;
+    cdip:requestForClaim ins-claims:claim-123e4567-e89b-12d3-a456-426614174000 ;
+    cdip:submitterParty ins-claims:party-insured-001 ;
+    rdfs:comment """Example claim intake request from web portal submission.
+        Includes Source_Request_Processing_ID for pipeline tracking and
+        source data fields for downstream claims system enrichment.
+        Links to the canonical claim record and insured party."""@en .
+
+
+# ============================================================
+# END OF CDI PROCESS ONTOLOGY
+# ============================================================

@@ -1,0 +1,514 @@
+---
+config:
+  theme: base
+  themeVariables:
+    fontSize: 12px
+    fontFamily: "Segoe UI, Helvetica, Arial, sans-serif"
+    edgeLabelBackground: "#ffffffdd"
+    primaryColor: "#e1ffe1"
+    lineColor: "#888888"
+  flowchart:
+    curve: basis
+    htmlLabels: true
+    padding: 10
+    nodeSpacing: 25
+    rankSpacing: 45
+    wrappingWidth: 150
+---
+flowchart TB
+  %% ════════════════════════════════════════════════════════════
+  %% Commercial Property Insurance Claims — Ontology Relationships
+  %% Source: Claims_Ontology.ttl, CDM_Conceptual_Model, CDM_Logical_Model
+  %% ════════════════════════════════════════════════════════════
+
+  %% ──────────────────────────────────────────────────────────
+  %% INBOUND CLAIM REQUEST — FNOL intake channels
+  %% CDM: Claim.Reporting_Channel_CD (Phone|Website|VirtualAgent|Mobile)
+  %% CDI: cdi:IntakeChannelScheme (Email|Portal|API|Fax|MailScan|AgentUpload)
+  %% ──────────────────────────────────────────────────────────
+  subgraph INTAKE["📥 INBOUND CLAIM REQUEST"]
+    direction LR
+    FNOL["<b>FNOL</b><br>First Notice of Loss"]
+    CHAN{{"<b>Reporting Channel</b><br>Phone | Website |<br>Mobile | Agent |<br>Email | Portal | API"}}
+    SUBMITTER["<b>Claim Submitter</b><br>Insured | Producer |<br>Agent | Broker | Agency"]
+  end
+
+  %% A submitter (insured, producer, agent, broker, agency) files the FNOL
+  %% CDM: ClaimDocument.Sent_By_ID (polymorphic FK → Contact/Account)
+  %% CDM: PartyRole.Role_Type_CD = Producer | Broker | Claimant
+  SUBMITTER -- "submits FNOL<br>(Sent_By_ID)" --> FNOL
+
+  %% FNOL arrives via a reporting channel
+  FNOL -- "reportingChannel_CD" --> CHAN
+
+  %% FNOL triggers claim creation — Claim.First_Notice_Of_Loss_Date_DT
+  %% CDM: Claim.Reporting_Channel_CD, Claim.First_Notice_Of_Loss_Date_DT
+  FNOL -- "creates<br>(ins-claims:reportedDate)" --> C
+
+  %% FNOL produces a ClaimDocument of type FNOL
+  %% CDM: ClaimDocument.Document_Type_CD = FNOL
+  FNOL -- "produces<br>(documentType = FNOL)" --> CD
+
+  %% ──────────────────────────────────────────────────────────
+  %% DISTRIBUTION → FNOL SUBMISSION
+  %% Producers, Agents, and Brokers (via Agency) can submit claims
+  %% on behalf of the insured policyholder.
+  %% CDM: Claim.Reporting_Channel_CD = Agent (4)
+  %% CDI: cdi:IntakeChannelScheme → AgentUpload
+  %% CDM: PartyRole.Role_Type_CD = Producer | Broker
+  %% ──────────────────────────────────────────────────────────
+
+  %% Agent submits FNOL on behalf of insured
+  %% CDM: Agent is a NaturalPerson (Contact) who acts as Producer/Broker
+  %% CDI: intakeChannel = AgentUpload
+  AGENT -- "submits FNOL<br>(AgentUpload /<br>Producer role)" --> SUBMITTER
+
+  %% Agency submits FNOL on behalf of insured
+  %% CDM: Agency is an intermediary office that can file claims
+  AGENCY -- "submits FNOL<br>(Broker role)" --> SUBMITTER
+
+  %% ──────────────────────────────────────────────────────────
+  %% CORE CLAIM HUB — Central entity
+  %% OWL: ins-claims:Claim a owl:Class, prov:Entity
+  %% CDM: PropertyandCasualtyDataModel/Claim
+  %% ──────────────────────────────────────────────────────────
+  C["<b>Claim</b><br>owl:Class, prov:Entity"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → POLICY (1:1 Functional)
+  %% OWL: ins-claims:hasPolicy / ins-claims:policyFor (inverse)
+  %% CDM: Claim.Policy_ID FK → Policy.Policy_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasPolicy<br>(1:1, Functional)" --> POLICY["<b>Policy</b>"]
+  POLICY -. "ins-claims:policyFor<br>(inverse)" .-> C
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → PROPERTY (1:N)
+  %% OWL: ins-claims:owns / ins-claims:ownedBy (inverse)
+  %% CDM: Property.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:owns<br>(1:N)" --> P["<b>Property</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → LOSS (1:1 Functional)
+  %% OWL: ins-claims:hasLoss
+  %% CDM: Loss.Claim_ID FK → Claim.Claim_ID (unique)
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasLoss<br>(1:1, Functional)" --> LOSS["<b>Loss</b><br>prov:Entity"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → CLAIM DOCUMENT (1:N)
+  %% OWL: ins-claims:hasDocument
+  %% CDM: ClaimDocument.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasDocument<br>(1:N)" --> CD["<b>ClaimDocument</b><br>prov:Entity"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → PARTY ROLE (N:M junction)
+  %% OWL: ins-claims:involves
+  %% CDM: PartyRole.Claim_ID FK → Claim, PartyRole.Party_ID FK → Party
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:involves<br>(N:M)" --> PR["<b>PartyRole</b><br>N-ary junction"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → RESERVE (1:N)
+  %% OWL: ins-claims:hasReserve
+  %% CDM: Reserve.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasReserve<br>(1:N)" --> RSV["<b>Reserve</b><br>disjointWith Payment"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → PAYMENT (1:N)
+  %% OWL: ins-claims:hasPayment
+  %% CDM: Payment.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasPayment<br>(1:N)" --> PMT["<b>Payment</b><br>disjointWith Reserve"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → LITIGATION (0:1)
+  %% OWL: ins-claims:hasLitigation
+  %% CDM: Litigation.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasLitigation<br>(0:1)" --> LITIG["<b>Litigation</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → SUBROGATION (0:N)
+  %% OWL: ins-claims:hasSubrogation
+  %% CDM: Subrogation.Claim_ID FK → Claim.Claim_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:hasSubrogation<br>(0:N)" --> SUBRO["<b>Subrogation</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → PARTY (Adjuster assignment, 1:1 Functional)
+  %% OWL: ins-claims:assignedTo (domain:Claim, range:Party)
+  %% CDM: Claim.Assigned_To_Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  C -- "ins-claims:assignedTo<br>(1:1, Functional)" --> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → COVERAGE — CDM FK only (no owl:ObjectProperty on Claim)
+  %% CDM: Claim.Coverage_ID FK → Coverage.Coverage_ID
+  %% ──────────────────────────────────────────────────────────
+  C -. "Coverage_ID FK<br>(CDM only)" .-> CO["<b>Coverage</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → CAUSE OF LOSS — CDM FK only (TTL domain is Loss)
+  %% CDM: Claim.Cause_Of_Loss_ID FK → CauseOfLoss.CauseOfLoss_ID
+  %% ──────────────────────────────────────────────────────────
+  C -. "Cause_Of_Loss_ID FK<br>(CDM only)" .-> ISOCOL
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → CLAIM STATUS (SKOS sh:in controlled list)
+  %% OWL: skos:ConceptScheme (ClaimStatusScheme)
+  %% ──────────────────────────────────────────────────────────
+  C -- "hasStatus<br>(sh:in list)" --> CLMST{{"<b>Claim Status</b><br>Draft → Submitted →<br>UnderReview → Approved |<br>Denied → Closed → Reopened"}}
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM → AUDIT TIMESTAMPS (Layer 1)
+  %% OWL: dcterms:created, dcterms:modified
+  %% CDM: Claim.Created_On_NO, Claim.Modified_On_NO
+  %% ──────────────────────────────────────────────────────────
+  C -. "dcterms:created /<br>dcterms:modified" .-> SYST["<b>Audit Timestamps</b><br>Layer 1"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% PROPERTY → LOSS LOCATION (1:1 Functional)
+  %% OWL: ins-claims:locatedAt / ins-claims:locationOf (inverse)
+  %% CDM: LossLocation.Property_ID FK → Property.Property_ID (1:1)
+  %% SHACL: PropertyShape — must have exactly 1 LossLocation
+  %% ──────────────────────────────────────────────────────────
+  P -- "ins-claims:locatedAt<br>(1:1, Functional)" --> LL["<b>LossLocation</b><br>geo:Feature"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% PROPERTY → INSPECTION (0:N)
+  %% OWL: ins-claims:hasInspection
+  %% CDM: Inspection.Property_ID FK → Property.Property_ID
+  %% ──────────────────────────────────────────────────────────
+  P -- "ins-claims:hasInspection<br>(0:N)" --> INSP["<b>Inspection</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% PROPERTY → CODE SCHEMES (skos:inScheme)
+  %% CDM: Property.Property_Type_CD, Property.Construction_Type_CD
+  %% ──────────────────────────────────────────────────────────
+  P -. "propertyType_CD /<br>constructionType_CD<br>(skos:inScheme)" .-> CODES
+
+  %% ──────────────────────────────────────────────────────────
+  %% LOSS → LOSS LOCATION (1:1)
+  %% OWL: geo:hasLocation on Loss
+  %% CDM: Loss.Location_ID FK → LossLocation.Location_ID
+  %% ──────────────────────────────────────────────────────────
+  LOSS -- "geo:hasLocation<br>(1:1)" --> LL
+
+  %% ──────────────────────────────────────────────────────────
+  %% LOSS → CAUSE OF LOSS (skos:inScheme)
+  %% OWL: ins-claims:causeOfLoss (domain:Loss, range:skos:Concept)
+  %% CDM: Loss.Cause_Of_Loss_ID FK → CauseOfLoss.CauseOfLoss_ID
+  %% ──────────────────────────────────────────────────────────
+  LOSS -- "ins-claims:causeOfLoss<br>(skos:inScheme)" --> ISOCOL["<b>CauseOfLoss</b><br>skos:ConceptScheme"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% LOSS → PARTY (attribution — provenance)
+  %% OWL: prov:wasAttributedTo
+  %% CDM: Loss.Attributed_To_Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  LOSS -. "prov:wasAttributedTo<br>(attribution)" .-> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → PROPERTY (1:N)
+  %% OWL: ins-claims:appliesTo
+  %% ──────────────────────────────────────────────────────────
+  CO -- "ins-claims:appliesTo<br>(1:N)" --> P
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → POLICY (N:1)
+  %% CDM: Coverage.Policy_ID FK → Policy.Policy_ID
+  %% ──────────────────────────────────────────────────────────
+  CO -- "Policy_ID FK<br>(N:1)" --> POLICY
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → CAUSE OF LOSS (skos:inScheme — covered perils)
+  %% ──────────────────────────────────────────────────────────
+  CO -. "causeOfLoss<br>(skos:inScheme)" .-> ISOCOL
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → LOB (N:1)
+  %% CDM: Coverage.LOB_ID FK → LOB.LOB_ID
+  %% ──────────────────────────────────────────────────────────
+  CO -- "LOB_ID FK<br>(N:1)" --> PLOB["<b>LOB</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → CODE SCHEMES (coverage type)
+  %% CDM: Coverage.Coverage_Type_CD
+  %% ──────────────────────────────────────────────────────────
+  CO -. "coverageType_CD<br>(skos:inScheme)" .-> CODES{{"<b>Code Schemes</b><br>PropertyType | ConstructionType<br>CoverageType | ReserveType<br>DocumentType | RoleType"}}
+
+  %% ──────────────────────────────────────────────────────────
+  %% COVERAGE → ACORD Coverage (N:1)
+  %% OWL: acord:providesFor
+  %% ──────────────────────────────────────────────────────────
+  CO -- "acord:providesFor<br>(N:1)" --> ACORDCOV["<b>ACORD Coverage</b><br>skos:Concept"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% SUBROGATION → PARTY — third party pursued for recovery
+  %% OWL: ins-claims:against (domain:Subrogation, range:Party)
+  %% CDM: Subrogation.Against_Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  SUBRO -- "ins-claims:against<br>(1:1)" --> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% PARTY ROLE → PARTY (N:1)
+  %% OWL: ins-claims:hasParty
+  %% CDM: PartyRole.Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  PR -- "ins-claims:hasParty<br>(N:1)" --> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% PARTY ROLE → CODE SCHEMES (role type)
+  %% Producer | Insured | Adjuster | AdditionalInsured | Broker | Claimant
+  %% ──────────────────────────────────────────────────────────
+  PR -. "roleType_CD<br>(skos:inScheme)" .-> CODES
+
+  %% ──────────────────────────────────────────────────────────
+  %% PAYMENT → PARTY (1:1)
+  %% OWL: ins-claims:paidTo
+  %% CDM: PaymentParty.Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  PMT -- "ins-claims:paidTo<br>(1:1)" --> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% RESERVE → CODE SCHEMES (reserve type)
+  %% CaseReserve | IBNR | Expense | Legal
+  %% ──────────────────────────────────────────────────────────
+  RSV -. "reserveType_CD<br>(skos:inScheme)" .-> CODES
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM DOCUMENT → CODE SCHEMES (document type)
+  %% FNOL | Estimate | Photo | PoliceReport | RepairInvoice
+  %% ──────────────────────────────────────────────────────────
+  CD -. "documentType_CD<br>(skos:inScheme)" .-> CODES
+
+  %% ──────────────────────────────────────────────────────────
+  %% CLAIM DOCUMENT → ML CONFIDENCE (Layer 4)
+  %% OWL: ins-claims:confidenceScore (xsd:decimal, 0–100)
+  %% SHACL: ConfidenceScoreShape
+  %% ──────────────────────────────────────────────────────────
+  CD -- "ins-claims:confidenceScore<br>(xsd:decimal, 0–100)" --> ECS["<b>ML Confidence</b><br>Layer 4"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% INSPECTION → PARTY — who performed the inspection (1:1)
+  %% OWL: ins-claims:performedBy (domain:Inspection, range:Party)
+  %% CDM: Inspection.Performed_By_Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  INSP -- "ins-claims:performedBy<br>(1:1)" --> PAR
+
+  %% ──────────────────────────────────────────────────────────
+  %% INSPECTION → ESTIMATE (1:N)
+  %% OWL: ins-claims:hasEstimate
+  %% CDM: Estimate.Inspection_ID FK → Inspection.Inspection_ID
+  %% ──────────────────────────────────────────────────────────
+  INSP -- "ins-claims:hasEstimate<br>(1:N)" --> EST["<b>Estimate</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% ESTIMATE → PARTY — vendor who prepared estimate (1:1)
+  %% OWL: ins-claims:preparedBy (domain:Estimate, range:Party)
+  %% CDM: Estimate.Prepared_By_Party_ID FK → Party.Party_ID
+  %% ──────────────────────────────────────────────────────────
+  EST -- "ins-claims:preparedBy<br>(1:1)" --> PAR
+
+  %% ════════════════════════════════════════════════════════════
+  %% PARTY & DISTRIBUTION CHANNEL
+  %% OWL: ins-claims:Party → Organization | NaturalPerson
+  %% CDM: Party → Contact (NaturalPerson) | Account (Organization)
+  %% CDM: Insurer, Agent, Agency, Affiliation + Junction tables
+  %% ════════════════════════════════════════════════════════════
+
+  PAR["<b>Party</b><br>owl:Class"]
+
+  %% Party → Organization (rdfs:subClassOf, disjoint)
+  %% CDM: Account (Organization equivalent)
+  PAR -- "rdfs:subClassOf" --> ORG["<b>Organization</b><br>owl:disjointWith NaturalPerson<br>CDM: Account"]
+
+  %% Party → NaturalPerson (rdfs:subClassOf, disjoint)
+  %% CDM: Contact (NaturalPerson equivalent)
+  PAR -- "rdfs:subClassOf" --> NAT["<b>NaturalPerson</b><br>owl:disjointWith Organization<br>CDM: Contact"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% DISTRIBUTION CHANNEL SUBGRAPH
+  %% CDM: Insurer, Agency, Agent, Affiliation
+  %% Junction tables: AgentAgency, AgentInsurer, InsurerAgency,
+  %%                  PolicyAgent, PolicyAgency
+  %% ──────────────────────────────────────────────────────────
+  subgraph DIST["🏢 DISTRIBUTION CHANNEL (CDM)"]
+    direction LR
+    INSURER["<b>Insurer</b><br>CDM: Insurer"]
+    AGENCY["<b>Agency</b><br>CDM: Agency"]
+    AGENT["<b>Agent</b><br>CDM: Agent"]
+    AFFIL["<b>Affiliation</b><br>CDM: Affiliation"]
+  end
+
+  %% Insurer → Account (Organization) — carrier is an org
+  %% CDM: Insurer.Account_ID FK → Account.Account_ID
+  INSURER -- "Account_ID FK" --> ORG
+
+  %% Agent → Contact (NaturalPerson) — agent is a person
+  %% CDM: Agent.Contact_ID FK → Contact.Contact_ID
+  AGENT -- "Contact_ID FK" --> NAT
+
+  %% Agent ↔ Agency (M:N) — agent works at agency
+  %% CDM: AgentAgency junction table
+  AGENT -- "AgentAgency<br>(M:N junction)" --> AGENCY
+
+  %% Agent ↔ Insurer (M:N) — agent represents insurer
+  %% CDM: AgentInsurer junction table
+  AGENT -- "AgentInsurer<br>(M:N junction)" --> INSURER
+
+  %% Insurer ↔ Agency (M:N) — insurer appoints agency
+  %% CDM: InsurerAgency junction table
+  INSURER -- "InsurerAgency<br>(M:N junction)" --> AGENCY
+
+  %% Affiliation → Insurer — contracted company
+  %% CDM: Affiliation contracted with Insurer
+  AFFIL -. "contracted with" .-> INSURER
+
+  %% ──────────────────────────────────────────────────────────
+  %% POLICY ↔ DISTRIBUTION (CDM junction tables)
+  %% CDM: PolicyAgent, PolicyAgency
+  %% ──────────────────────────────────────────────────────────
+
+  %% Policy ↔ Agent (M:N) — agent who sold/services the policy
+  %% CDM: PolicyAgent junction table
+  POLICY -- "PolicyAgent<br>(M:N junction)" --> AGENT
+
+  %% Policy ↔ Agency (M:N) — agency that handles the policy
+  %% CDM: PolicyAgency junction table
+  POLICY -- "PolicyAgency<br>(M:N junction)" --> AGENCY
+
+  %% Policy → Insurer — insurer who underwrites
+  %% CDM: Policy.Insurer_ID FK → Insurer.Insurer_ID
+  POLICY -- "Insurer_ID FK" --> INSURER
+
+  %% Policy → PolicyProduct — product sold under the policy
+  %% CDM: Policy.Product_ID FK → PolicyProduct.Product_ID
+  POLICY -- "Product_ID FK" --> PPROD["<b>PolicyProduct</b>"]
+
+  %% PolicyProduct ↔ LOB (M:N) — product comprised of LOBs
+  %% CDM: PolicyProductLOB junction table
+  PPROD -- "PolicyProductLOB<br>(M:N junction)" --> PLOB
+
+  %% ──────────────────────────────────────────────────────────
+  %% LOSS LOCATION → GEOGRAPHY — address reference data
+  %% CDM: LossLocation address fields + StateProvince.Country_ID FK
+  %% ──────────────────────────────────────────────────────────
+  LL -. "address ref<br>(CDM FK)" .-> GEO["<b>StateProvince /<br>Country</b>"]
+
+  %% ──────────────────────────────────────────────────────────
+  %% PROPERTY CHAIN (inferred) — Claim → Property → LossLocation
+  %% OWL: ins-claims:hasLossLocation owl:propertyChainAxiom (owns, locatedAt)
+  %% ──────────────────────────────────────────────────────────
+  C -. "ins-claims:hasLossLocation<br>(property chain:<br>owns → locatedAt)" .-> LL
+
+  %% ════════════════════════════════════════════════════════════
+  %% INTERNAL SYSTEM LOOKUPS (CDI Ontology — Layer 3)
+  %% cdi:ExternalSystem → MDMSystem | ReferenceDataSystem | MainframeSystem
+  %% cdi:SystemLookup (prov:Activity) → cdi:LookupResult
+  %% ════════════════════════════════════════════════════════════
+  subgraph SYSLOOKUP["🔍 INTERNAL SYSTEM LOOKUPS (CDI Layer 3)"]
+    direction LR
+    MDM["<b>MDM System</b><br>Party/Policy<br>golden records"]
+    REFDATA["<b>Reference Data</b><br>Code tables, ACORD<br>LOB, CauseOfLoss"]
+    MAINFRAME["<b>Mainframe / Core</b><br>PolicyAdmin, ClaimsCore<br>Billing"]
+  end
+
+  %% ClaimDocument triggers system lookups during ingestion
+  %% CDI: cdi:IngestionPipelineRun → cdi:SystemLookup → cdi:LookupResult
+  CD -. "cdi:SystemLookup<br>(ingestion pipeline)" .-> MDM
+  CD -. "cdi:SystemLookup<br>(ingestion pipeline)" .-> REFDATA
+
+  %% Claim validated against MDM golden records
+  %% CDI: cdi:MDMLookup — party/policy matching
+  C -. "cdi:MDMLookup<br>(party/policy match)" .-> MDM
+
+  %% Coverage / CauseOfLoss validated against Reference Data
+  %% CDI: cdi:ReferenceDataLookup — code mapping, LOB resolution
+  CO -. "cdi:ReferenceDataLookup<br>(code mapping)" .-> REFDATA
+  ISOCOL -. "cdi:ReferenceDataLookup<br>(catalog)" .-> REFDATA
+
+  %% Policy verified against Mainframe/Core systems
+  %% CDI: cdi:MainframeLookup — policy verification, claim history
+  POLICY -. "cdi:MainframeLookup<br>(policy verify)" .-> MAINFRAME
+
+  %% ──────────────────────────────────────────────────────────
+  %% PROVENANCE — W3C PROV-O versioning (non-structural)
+  %% ──────────────────────────────────────────────────────────
+
+  %% Claim → ClaimRevision: temporal versioning
+  %% OWL: prov:wasRevisionOf
+  %% CDM: ClaimRevision.Claim_ID FK → Claim.Claim_ID
+  C -. "prov:wasRevisionOf<br>(versioning)" .-> CREV["<b>ClaimRevision</b>"]
+
+  %% Policy → PolicyTransaction: amendment/endorsement history
+  %% OWL: prov:wasRevisionOf
+  %% CDM: PolicyTransaction.Policy_ID FK → Policy.Policy_ID
+  POLICY -. "prov:wasRevisionOf<br>(versioning)" .-> PTXN["<b>PolicyTransaction</b>"]
+
+  %% ════════════════════════════════════════════════════════════
+  %% STYLES — Color coding by ontology layer
+  %% ════════════════════════════════════════════════════════════
+
+  %% 🟢 Green — Layer 5: Validated Business Entities (owl:Class)
+  style C fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style POLICY fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style P fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style LOSS fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style CO fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style PR fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style RSV fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style PMT fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style LITIG fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style SUBRO fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style LL fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style INSP fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+  style EST fill:#e1ffe1,stroke:#009900,stroke-width:2px,color:#003300
+
+  %% 🔵 Blue — Layer 2: Ingestion & Documents (prov:Entity)
+  style CD fill:#d4e8ff,stroke:#0066cc,stroke-width:2px,color:#003366
+  style FNOL fill:#d4e8ff,stroke:#0066cc,stroke-width:2px,color:#003366
+
+  %% 🟣 Pink — Party & Distribution Entities
+  style PAR fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style ORG fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style NAT fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style INSURER fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style AGENCY fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style AGENT fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style AFFIL fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style SUBMITTER fill:#ffe1f5,stroke:#cc0066,stroke-width:2px,color:#660033
+
+  %% 🟡 Yellow — Enumerated Code Schemes & Reference Data
+  style CLMST fill:#fff0cc,stroke:#cc9900,stroke-width:2px,color:#664d00
+  style CODES fill:#fff0cc,stroke:#cc9900,stroke-width:2px,color:#664d00
+  style GEO fill:#fff0cc,stroke:#cc9900,stroke-width:2px,color:#664d00
+  style CHAN fill:#fff0cc,stroke:#cc9900,stroke-width:2px,color:#664d00
+
+  %% 🔴 Red — Industry Standards (ISO 20022, ACORD)
+  style ISOCOL fill:#ffcccc,stroke:#cc0000,stroke-width:2px,color:#660000
+  style PLOB fill:#ffcccc,stroke:#cc0000,stroke-width:2px,color:#660000
+  style ACORDCOV fill:#ffcccc,stroke:#cc0000,stroke-width:2px,color:#660000
+  style PPROD fill:#ffcccc,stroke:#cc0000,stroke-width:2px,color:#660000
+
+  %% ⚪ Gray — Layer 1: System, Audit, Provenance
+  style CREV fill:#f0f0f0,stroke:#666,stroke-width:2px,color:#333
+  style PTXN fill:#f0f0f0,stroke:#666,stroke-width:2px,color:#333
+  style SYST fill:#f0f0f0,stroke:#666,stroke-width:2px,color:#333
+
+  %% 🟠 Orange — Layer 4: ML/Extracted Data
+  style ECS fill:#fff4e1,stroke:#ff9900,stroke-width:2px,color:#663d00
+
+  %% 🔍 Teal — Internal System Lookups (CDI Layer 3)
+  style MDM fill:#e0f7fa,stroke:#00838f,stroke-width:2px,color:#004d40
+  style REFDATA fill:#e0f7fa,stroke:#00838f,stroke-width:2px,color:#004d40
+  style MAINFRAME fill:#e0f7fa,stroke:#00838f,stroke-width:2px,color:#004d40
+
+  %% Subgraph styling
+  style INTAKE fill:#f0f8ff,stroke:#0066cc,stroke-width:2px,color:#003366
+  style DIST fill:#fff5f5,stroke:#cc0066,stroke-width:2px,color:#660033
+  style SYSLOOKUP fill:#e8f5e9,stroke:#00838f,stroke-width:2px,color:#004d40

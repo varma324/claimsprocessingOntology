@@ -1,0 +1,861 @@
+# ============================================================
+# Commercial Property Insurance Claims Knowledge Graph - RDF/Turtle
+# ============================================================
+# Namespace: https://insurance.example.org/ontology/claims/v1.0#
+# Prefix: ins-claims
+# Version: 1.2.0
+# Date: 2026-02-09
+# Format: Turtle (TTL)
+# Process Type: Commercial Property Claims
+# ============================================================
+
+@prefix ins-claims: <https://insurance.example.org/ontology/claims/v1.0#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix geo: <http://www.opengis.net/ont/geosparql#> .
+@prefix acord: <https://acord.org/standards/v1#> .
+@prefix iso20022: <https://www.iso20022.org/#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+
+# ============================================================
+# ONTOLOGY DECLARATION
+# ============================================================
+
+ins-claims: a owl:Ontology ;
+    dcterms:title "Commercial Property Insurance Claims Ontology"@en ;
+    dcterms:description "Enterprise-grade semantic ontology for commercial property and casualty insurance claims lifecycle management"@en ;
+    dcterms:abstract "A comprehensive ontology for modeling the complete lifecycle of commercial property insurance claims, including parties (organizations, brokers, adjusters), commercial policies, coverages, losses, inspections, payments, and reserves."@en ;
+    dcterms:created "2026-02-07"^^xsd:date ;
+    dcterms:modified "2026-02-09"^^xsd:date ;
+    owl:versionInfo "1.2.0" ;
+    owl:versionIRI <https://insurance.example.org/ontology/claims/v1.0> ;
+    dcterms:publisher "Enterprise Insurance Organization" ;
+    dcterms:license "Proprietary - Internal Use Only" ;
+    dcterms:rights "Copyright 2026 Enterprise Insurance Organization. All rights reserved."@en ;
+    dcterms:creator "Data Architecture Team" ;
+    dcterms:contributor "Ontology Engineering Team" ;
+    rdfs:comment "Commercial property claims process. Compliant with ISO 20022, ACORD, W3C PROV-O, OWL 2 DL, SKOS, GeoSPARQL, and SHACL"@en ;
+    dcterms:conformsTo <http://www.w3.org/TR/owl2-overview/> ;
+    owl:imports <http://www.w3.org/ns/prov-o> ,
+                <http://www.w3.org/2004/02/skos/core> ,
+                <http://www.opengis.net/ont/geosparql> .
+
+# ============================================================
+# CLASS DEFINITIONS - CORE ENTITIES
+# ============================================================
+
+ins-claims:Claim a owl:Class , prov:Entity ;
+    rdfs:label "Claim"@en ;
+    rdfs:comment "Canonical insurance claim record post-validation. Represents the complete lifecycle of a commercial property insurance claim."@en ;
+    rdfs:subClassOf prov:Entity ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Property a owl:Class ;
+    rdfs:label "Property"@en ;
+    rdfs:comment "Validated commercial property asset with loss location. Represents the insured commercial property (office building, warehouse, retail space, industrial facility) subject to claim."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Coverage a owl:Class ;
+    rdfs:label "Coverage"@en ;
+    rdfs:comment "Insurance coverage with limits and deductibles for commercial property. Defines what is covered under the commercial policy including building, contents, business interruption, and liability."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Loss a owl:Class , prov:Entity ;
+    rdfs:label "Loss Event"@en ;
+    rdfs:comment "Loss event with date, time, description, and cause affecting commercial property. Represents the incident that triggered the commercial property claim."@en ;
+    rdfs:subClassOf prov:Entity ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:LossLocation a owl:Class , geo:Feature ;
+    rdfs:label "Loss Location"@en ;
+    rdfs:comment "Geospatial location of loss event (WGS84 coordinates). Supports GeoSPARQL queries."@en ;
+    rdfs:subClassOf geo:Feature ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Party a owl:Class ;
+    rdfs:label "Party"@en ;
+    rdfs:label "Partie"@fr ;
+    rdfs:label "Parte"@es ;
+    rdfs:comment "Person or organization involved in claim. Abstract class for all parties."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Organization a owl:Class ;
+    rdfs:label "Organization"@en ;
+    rdfs:label "Organisation"@fr ;
+    rdfs:label "Organización"@es ;
+    rdfs:subClassOf ins-claims:Party ;
+    rdfs:comment "Corporate or organizational entity involved in insurance claim."@en ;
+    owl:disjointWith ins-claims:NaturalPerson ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:NaturalPerson a owl:Class ;
+    rdfs:label "Natural Person"@en ;
+    rdfs:label "Personne Physique"@fr ;
+    rdfs:label "Persona Natural"@es ;
+    rdfs:subClassOf ins-claims:Party ;
+    rdfs:comment "Individual human person involved in insurance claim."@en ;
+    owl:disjointWith ins-claims:Organization ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:PartyRole a owl:Class ;
+    rdfs:label "Party Role"@en ;
+    rdfs:comment "Junction entity linking Party to Claim with specific role (N-ary relationship pattern)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Policy a owl:Class ;
+    rdfs:label "Commercial Insurance Policy"@en ;
+    rdfs:comment "Commercial property insurance policy contract agreement providing coverage for business-owned properties and assets."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Reserve a owl:Class ;
+    rdfs:label "Reserve"@en ;
+    rdfs:comment "Financial reserve allocation (case reserves, IBNR, expense reserves)."@en ;
+    owl:disjointWith ins-claims:Payment ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Payment a owl:Class ;
+    rdfs:label "Payment"@en ;
+    rdfs:comment "Claim settlement payment to party. Follows ISO 20022 payment standards."@en ;
+    owl:disjointWith ins-claims:Reserve ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:ClaimDocument a owl:Class , prov:Entity ;
+    rdfs:label "Claim Document"@en ;
+    rdfs:comment "Source document linked to claim (FNOL, estimates, photos, reports)."@en ;
+    rdfs:subClassOf prov:Entity ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Inspection a owl:Class ;
+    rdfs:label "Commercial Property Inspection"@en ;
+    rdfs:comment "Commercial property inspection record performed by adjuster or certified inspector."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Estimate a owl:Class ;
+    rdfs:label "Commercial Repair Estimate"@en ;
+    rdfs:comment "Repair or replacement cost estimate for commercial property damage."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Litigation a owl:Class ;
+    rdfs:label "Litigation"@en ;
+    rdfs:comment "Legal action tracking associated with claim."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:Subrogation a owl:Class ;
+    rdfs:label "Subrogation"@en ;
+    rdfs:comment "Recovery action against third party responsible for loss."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:FNOL a owl:Class , prov:Activity ;
+    rdfs:label "First Notice of Loss"@en ;
+    rdfs:label "Premier Avis de Sinistre"@fr ;
+    rdfs:label "Primer Aviso de Siniestro"@es ;
+    rdfs:comment "The initial notification of a loss event submitted by a claim submitter (insured, producer, agent, broker, or agency) through a reporting channel. Triggers claim creation and produces a ClaimDocument of type FNOL."@en ;
+    rdfs:subClassOf prov:Activity ;
+    rdfs:isDefinedBy ins-claims: .
+
+# ============================================================
+# OBJECT PROPERTIES - RELATIONSHIPS
+# ============================================================
+
+ins-claims:hasPolicy a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "has policy"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Policy ;
+    rdfs:comment "Links claim to its insurance policy (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:owns a owl:ObjectProperty ;
+    rdfs:label "owns"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Property ;
+    rdfs:comment "Claim owns one or more properties (1:N relationship)."@en ;
+    owl:inverseOf ins-claims:ownedBy ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:ownedBy a owl:ObjectProperty ;
+    rdfs:label "owned by"@en ;
+    rdfs:domain ins-claims:Property ;
+    rdfs:range ins-claims:Claim ;
+    rdfs:comment "Property is owned by a claim (N:1 inverse relationship)."@en ;
+    owl:inverseOf ins-claims:owns ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasLoss a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "has loss"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Loss ;
+    rdfs:comment "Links claim to loss event (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:locatedAt a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "located at"@en ;
+    rdfs:domain ins-claims:Property ;
+    rdfs:range ins-claims:LossLocation ;
+    rdfs:comment "Property is located at specific loss location (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:involves a owl:ObjectProperty ;
+    rdfs:label "involves"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:PartyRole ;
+    rdfs:comment "Claim involves parties through PartyRole (N:M relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasParty a owl:ObjectProperty ;
+    rdfs:label "has party"@en ;
+    rdfs:domain ins-claims:PartyRole ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "PartyRole links to specific Party (N:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:appliesTo a owl:ObjectProperty ;
+    rdfs:label "applies to"@en ;
+    rdfs:domain ins-claims:Coverage ;
+    rdfs:range ins-claims:Property ;
+    rdfs:comment "Coverage applies to specific property (1:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasReserve a owl:ObjectProperty ;
+    rdfs:label "has reserve"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Reserve ;
+    rdfs:comment "Claim has financial reserves (1:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasPayment a owl:ObjectProperty ;
+    rdfs:label "has payment"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Payment ;
+    rdfs:comment "Claim has settlement payments (1:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:paidTo a owl:ObjectProperty ;
+    rdfs:label "paid to"@en ;
+    rdfs:domain ins-claims:Payment ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Payment is made to specific party (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:assignedTo a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "assigned to"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Claim is assigned to adjuster (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasInspection a owl:ObjectProperty ;
+    rdfs:label "has inspection"@en ;
+    rdfs:domain ins-claims:Property ;
+    rdfs:range ins-claims:Inspection ;
+    rdfs:comment "Property has inspection records (0:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:performedBy a owl:ObjectProperty ;
+    rdfs:label "performed by"@en ;
+    rdfs:domain ins-claims:Inspection ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Inspection performed by adjuster or inspector (1:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasEstimate a owl:ObjectProperty ;
+    rdfs:label "has estimate"@en ;
+    rdfs:domain ins-claims:Inspection ;
+    rdfs:range ins-claims:Estimate ;
+    rdfs:comment "Inspection has repair estimates (1:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasLitigation a owl:ObjectProperty ;
+    rdfs:label "has litigation"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Litigation ;
+    rdfs:comment "Claim has associated litigation (0:1 relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasSubrogation a owl:ObjectProperty ;
+    rdfs:label "has subrogation"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:Subrogation ;
+    rdfs:comment "Claim has subrogation recovery actions (0:N relationship)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:causeOfLoss a owl:ObjectProperty ;
+    rdfs:label "cause of loss"@en ;
+    rdfs:domain ins-claims:Loss ;
+    rdfs:range skos:Concept ;
+    rdfs:comment "Links a loss event to its cause from the CauseOfLoss concept scheme (skos:inScheme). Used by both Claim and Loss entities."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:hasDocument a owl:ObjectProperty ;
+    rdfs:label "has document"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:ClaimDocument ;
+    rdfs:comment "Claim has associated source documents (1:N relationship). FNOL, estimates, photos, reports."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:against a owl:ObjectProperty ;
+    rdfs:label "against"@en ;
+    rdfs:domain ins-claims:Subrogation ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Subrogation recovery action against a third party responsible for loss."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:preparedBy a owl:ObjectProperty ;
+    rdfs:label "prepared by"@en ;
+    rdfs:domain ins-claims:Estimate ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Estimate prepared by a contractor or repair vendor (Organization subtype)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:submittedBy a owl:ObjectProperty ;
+    rdfs:label "submitted by"@en ;
+    rdfs:domain ins-claims:FNOL ;
+    rdfs:range ins-claims:PartyRole ;
+    rdfs:comment "Links FNOL to the PartyRole that submitted it. The submitter may be the Insured, a Producer, Agent, Broker, or Agency acting on behalf of the insured. Maps to CDM ClaimDocument.Sent_By_ID (polymorphic FK)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:submittedViaChannel a owl:ObjectProperty ;
+    rdfs:label "submitted via channel"@en ;
+    rdfs:domain ins-claims:FNOL ;
+    rdfs:range skos:Concept ;
+    rdfs:comment "Links FNOL to the reporting channel through which it was received. Maps to CDM Claim.Reporting_Channel_CD and CDI cdi:IntakeChannelScheme. skos:inScheme → ReportingChannelScheme."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:createsClaim a owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "creates claim"@en ;
+    rdfs:domain ins-claims:FNOL ;
+    rdfs:range ins-claims:Claim ;
+    rdfs:comment "FNOL creates a canonical Claim record. Sets Claim.First_Notice_Of_Loss_Date_DT and Claim.Reporting_Channel_CD. prov:wasGeneratedBy inverse."@en ;
+    owl:inverseOf ins-claims:wasGeneratedByFNOL ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:wasGeneratedByFNOL a owl:ObjectProperty ;
+    rdfs:label "was generated by FNOL"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range ins-claims:FNOL ;
+    rdfs:comment "Claim was generated by an FNOL submission (prov:wasGeneratedBy specialization)."@en ;
+    owl:inverseOf ins-claims:createsClaim ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:producesDocument a owl:ObjectProperty ;
+    rdfs:label "produces document"@en ;
+    rdfs:domain ins-claims:FNOL ;
+    rdfs:range ins-claims:ClaimDocument ;
+    rdfs:comment "FNOL produces a ClaimDocument of type FNOL (Document_Type_CD = FNOL). prov:wasGeneratedBy inverse."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:sentBy a owl:ObjectProperty ;
+    rdfs:label "sent by"@en ;
+    rdfs:domain ins-claims:ClaimDocument ;
+    rdfs:range ins-claims:Party ;
+    rdfs:comment "Document was sent by a Party (Contact or Account). Maps to CDM Document.Sent_By_ID (polymorphic FK → Contact/Account). For FNOL documents, this is the claim submitter."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:roleType a owl:ObjectProperty ;
+    rdfs:label "role type"@en ;
+    rdfs:domain ins-claims:PartyRole ;
+    rdfs:range skos:Concept ;
+    rdfs:comment "Links PartyRole to its role type from PartyRoleTypeScheme. skos:inScheme → PartyRoleTypeScheme."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+# ============================================================
+# DATATYPE PROPERTIES - ATTRIBUTES
+# ============================================================
+
+ins-claims:claimNumber a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "claim number"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Unique claim identifier (UUID format)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:claimAmount a owl:DatatypeProperty ;
+    rdfs:label "claim amount"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "Total claim amount in currency (precision 19,4)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:lossDate a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "loss date"@en ;
+    rdfs:domain ins-claims:Loss ;
+    rdfs:range xsd:dateTime ;
+    rdfs:comment "Date and time when loss occurred (ISO 8601 format)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:reportedDate a owl:DatatypeProperty , owl:FunctionalProperty ;
+    rdfs:label "reported date"@en ;
+    rdfs:domain ins-claims:Claim ;
+    rdfs:range xsd:dateTime ;
+    rdfs:comment "Date and time when claim was reported (ISO 8601 format)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:reserveAmount a owl:DatatypeProperty ;
+    rdfs:label "reserve amount"@en ;
+    rdfs:domain ins-claims:Reserve ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "Reserve amount in currency (precision 19,4)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:paymentAmount a owl:DatatypeProperty ;
+    rdfs:label "payment amount"@en ;
+    rdfs:domain ins-claims:Payment ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "Payment amount in currency (precision 19,4)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:deductibleAmount a owl:DatatypeProperty ;
+    rdfs:label "deductible amount"@en ;
+    rdfs:domain ins-claims:Coverage ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "Deductible amount in currency (precision 19,4)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:coverageLimit a owl:DatatypeProperty ;
+    rdfs:label "coverage limit"@en ;
+    rdfs:domain ins-claims:Coverage ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "Coverage limit amount in currency (precision 19,4)."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:confidenceScore a owl:DatatypeProperty ;
+    rdfs:label "confidence score"@en ;
+    rdfs:domain ins-claims:ClaimDocument ;
+    rdfs:range xsd:decimal ;
+    rdfs:comment "ML extraction confidence score (0.00 to 100.00). Constraints defined in SHACL shape."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:propertyAddress a owl:DatatypeProperty ;
+    rdfs:label "property address"@en ;
+    rdfs:domain ins-claims:Property ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Full property address."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+ins-claims:lossDescription a owl:DatatypeProperty ;
+    rdfs:label "loss description"@en ;
+    rdfs:domain ins-claims:Loss ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Detailed description of loss event."@en ;
+    rdfs:isDefinedBy ins-claims: .
+
+# ============================================================
+# CODE SCHEMES (SKOS ConceptSchemes)
+# ============================================================
+
+ins-claims:ClaimStatusScheme a skos:ConceptScheme ;
+    rdfs:label "Claim Status Code Scheme"@en ;
+    skos:definition "Controlled vocabulary for claim lifecycle status."@en ;
+    skos:hasTopConcept ins-claims:Status_Draft ,
+                       ins-claims:Status_Submitted ,
+                       ins-claims:Status_UnderReview ,
+                       ins-claims:Status_Approved ,
+                       ins-claims:Status_Denied ,
+                       ins-claims:Status_Closed ,
+                       ins-claims:Status_Reopened .
+
+ins-claims:Status_Draft a skos:Concept ;
+    skos:prefLabel "Draft"@en ;
+    skos:prefLabel "Brouillon"@fr ;
+    skos:prefLabel "Borrador"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:definition "Initial claim state before submission."@en ;
+    skos:notation "DRAFT" .
+
+ins-claims:Status_Submitted a skos:Concept ;
+    skos:prefLabel "Submitted"@en ;
+    skos:prefLabel "Soumis"@fr ;
+    skos:prefLabel "Enviado"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_Draft ;
+    skos:definition "Claim has been submitted for review."@en ;
+    skos:notation "SUBMITTED" .
+
+ins-claims:Status_UnderReview a skos:Concept ;
+    skos:prefLabel "Under Review"@en ;
+    skos:prefLabel "En Révision"@fr ;
+    skos:prefLabel "En Revisión"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_Submitted ;
+    skos:definition "Claim is being actively reviewed by adjuster."@en ;
+    skos:notation "UNDER_REVIEW" .
+
+ins-claims:Status_Approved a skos:Concept ;
+    skos:prefLabel "Approved"@en ;
+    skos:prefLabel "Approuvé"@fr ;
+    skos:prefLabel "Aprobado"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_UnderReview ;
+    skos:definition "Claim has been approved for payment."@en ;
+    skos:notation "APPROVED" .
+
+ins-claims:Status_Denied a skos:Concept ;
+    skos:prefLabel "Denied"@en ;
+    skos:prefLabel "Refusé"@fr ;
+    skos:prefLabel "Denegado"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_UnderReview ;
+    skos:related ins-claims:Status_Approved ;
+    skos:definition "Claim has been denied."@en ;
+    skos:notation "DENIED" .
+
+ins-claims:Status_Closed a skos:Concept ;
+    skos:prefLabel "Closed"@en ;
+    skos:prefLabel "Fermé"@fr ;
+    skos:prefLabel "Cerrado"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_Approved ;
+    skos:definition "Claim has been closed and finalized."@en ;
+    skos:notation "CLOSED" .
+
+ins-claims:Status_Reopened a skos:Concept ;
+    skos:prefLabel "Reopened"@en ;
+    skos:prefLabel "Réouvert"@fr ;
+    skos:prefLabel "Reabierto"@es ;
+    skos:inScheme ins-claims:ClaimStatusScheme ;
+    skos:broader ins-claims:Status_Closed ;
+    skos:definition "Previously closed claim has been reopened."@en ;
+    skos:notation "REOPENED" .
+
+ins-claims:ReportingChannelScheme a skos:ConceptScheme ;
+    rdfs:label "Reporting Channel Code Scheme"@en ;
+    skos:definition "Controlled vocabulary for claim reporting/intake channels. Aligns with CDM Claim.Reporting_Channel_CD and CDI cdi:IntakeChannelScheme."@en ;
+    skos:hasTopConcept ins-claims:Channel_Phone ,
+                       ins-claims:Channel_Website ,
+                       ins-claims:Channel_Mobile ,
+                       ins-claims:Channel_Agent ,
+                       ins-claims:Channel_Email ,
+                       ins-claims:Channel_Portal ,
+                       ins-claims:Channel_API .
+
+ins-claims:Channel_Phone a skos:Concept ;
+    skos:prefLabel "Phone"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via phone call. CDM: reportingchannel = Phone(1)."@en ;
+    skos:notation "PHONE" .
+
+ins-claims:Channel_Website a skos:Concept ;
+    skos:prefLabel "Website"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via insurer website. CDM: reportingchannel = Website(2)."@en ;
+    skos:notation "WEBSITE" .
+
+ins-claims:Channel_Mobile a skos:Concept ;
+    skos:prefLabel "Mobile"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via mobile application. CDM: reportingchannel = Mobile(4)."@en ;
+    skos:notation "MOBILE" .
+
+ins-claims:Channel_Agent a skos:Concept ;
+    skos:prefLabel "Agent"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via agent/producer/broker. CDM: reportingchannel = Agent(5). CDI: intakeChannel = AgentUpload. Covers Producers, Agents, Brokers, and Agencies submitting FNOLs on behalf of the insured."@en ;
+    skos:notation "AGENT" .
+
+ins-claims:Channel_Email a skos:Concept ;
+    skos:prefLabel "Email"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via email. CDI: intakeChannel = Email."@en ;
+    skos:notation "EMAIL" .
+
+ins-claims:Channel_Portal a skos:Concept ;
+    skos:prefLabel "Portal"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via agent/broker portal. CDI: intakeChannel = Portal."@en ;
+    skos:notation "PORTAL" .
+
+ins-claims:Channel_API a skos:Concept ;
+    skos:prefLabel "API"@en ;
+    skos:inScheme ins-claims:ReportingChannelScheme ;
+    skos:definition "Claim reported via API integration (system-to-system). CDI: intakeChannel = API."@en ;
+    skos:notation "API" .
+
+ins-claims:PartyRoleTypeScheme a skos:ConceptScheme ;
+    rdfs:label "Party Role Type Scheme"@en ;
+    skos:definition "Controlled vocabulary for party role types in claims. Determines who can act as a claim submitter for FNOL."@en ;
+    skos:hasTopConcept ins-claims:RoleType_Insured ,
+                       ins-claims:RoleType_Producer ,
+                       ins-claims:RoleType_Adjuster ,
+                       ins-claims:RoleType_AdditionalInsured ,
+                       ins-claims:RoleType_Broker ,
+                       ins-claims:RoleType_Claimant .
+
+ins-claims:RoleType_Insured a skos:Concept ;
+    skos:prefLabel "Insured"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "The policyholder / insured party. Can submit FNOLs directly."@en ;
+    skos:notation "INSURED" .
+
+ins-claims:RoleType_Producer a skos:Concept ;
+    skos:prefLabel "Producer"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "Insurance producer who sold/services the policy. Can submit FNOLs on behalf of insured. Maps to CDM Agent/Agency distribution channel."@en ;
+    skos:notation "PRODUCER" .
+
+ins-claims:RoleType_Adjuster a skos:Concept ;
+    skos:prefLabel "Adjuster"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "Claims handler/examiner assigned to investigate and evaluate the claim."@en ;
+    skos:notation "ADJUSTER" .
+
+ins-claims:RoleType_AdditionalInsured a skos:Concept ;
+    skos:prefLabel "Additional Insured"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "Additional party covered under the policy."@en ;
+    skos:notation "ADDITIONAL_INSURED" .
+
+ins-claims:RoleType_Broker a skos:Concept ;
+    skos:prefLabel "Broker"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "Insurance broker who acts as intermediary between insured and insurer. Can submit FNOLs on behalf of insured. Typically represents an Agency."@en ;
+    skos:notation "BROKER" .
+
+ins-claims:RoleType_Claimant a skos:Concept ;
+    skos:prefLabel "Claimant"@en ;
+    skos:inScheme ins-claims:PartyRoleTypeScheme ;
+    skos:definition "Person or entity filing the claim. Can submit FNOLs directly."@en ;
+    skos:notation "CLAIMANT" .
+
+# ============================================================
+# SHACL SHAPES - VALIDATION CONSTRAINTS
+# ============================================================
+
+ins-claims:ClaimShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Claim ;
+    sh:closed false ;
+    sh:severity sh:Violation ;
+    sh:property [
+        sh:path ins-claims:claimNumber ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:string ;
+        sh:pattern "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" ;
+        sh:message "Claim must have exactly one claim number in UUID format."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:hasPolicy ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:Policy ;
+        sh:message "Claim must have exactly one policy."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:owns ;
+        sh:minCount 1 ;
+        sh:class ins-claims:Property ;
+        sh:message "Claim must own at least one property."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:hasLoss ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:Loss ;
+        sh:message "Claim must have exactly one loss event."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:claimAmount ;
+        sh:minCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minExclusive 0.0 ;
+        sh:message "Claim amount must be greater than zero."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:reportedDate ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:datatype xsd:dateTime ;
+        sh:message "Claim must have a reported date."@en
+    ] .
+
+ins-claims:PropertyShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Property ;
+    sh:property [
+        sh:path ins-claims:locatedAt ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:LossLocation ;
+        sh:message "Property must have exactly one loss location."@en
+    ] .
+
+ins-claims:CoverageShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Coverage ;
+    sh:severity sh:Warning ;
+    sh:property [
+        sh:path ins-claims:deductibleAmount ;
+        sh:minCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minInclusive 0.0 ;
+        sh:message "Coverage must have a deductible amount >= 0."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:coverageLimit ;
+        sh:minCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minExclusive 0.0 ;
+        sh:message "Coverage must have a limit amount > 0."@en
+    ] .
+
+# Additional SHACL shapes
+ins-claims:ConfidenceScoreShape a sh:NodeShape ;
+    sh:targetClass ins-claims:ClaimDocument ;
+    sh:property [
+        sh:path ins-claims:confidenceScore ;
+        sh:datatype xsd:decimal ;
+        sh:minInclusive 0.0 ;
+        sh:maxInclusive 100.0 ;
+        sh:message "Confidence score must be between 0.00 and 100.00."@en
+    ] .
+
+ins-claims:LossDateValidationShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Claim ;
+    sh:sparql [
+        sh:message "Loss date must be before or equal to reported date."@en ;
+        sh:prefixes ins-claims: ;
+        sh:select """
+            SELECT $this ?lossDate ?reportedDate
+            WHERE {
+                $this ins-claims:hasLoss ?loss .
+                ?loss ins-claims:lossDate ?lossDate .
+                $this ins-claims:reportedDate ?reportedDate .
+                FILTER (?lossDate > ?reportedDate)
+            }
+        """ ;
+    ] .
+
+ins-claims:ReserveAmountShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Reserve ;
+    sh:property [
+        sh:path ins-claims:reserveAmount ;
+        sh:minCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minExclusive 0.0 ;
+        sh:message "Reserve amount must be greater than zero."@en
+    ] .
+
+ins-claims:PaymentAmountShape a sh:NodeShape ;
+    sh:targetClass ins-claims:Payment ;
+    sh:property [
+        sh:path ins-claims:paymentAmount ;
+        sh:minCount 1 ;
+        sh:datatype xsd:decimal ;
+        sh:minExclusive 0.0 ;
+        sh:message "Payment amount must be greater than zero."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:paidTo ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:Party ;
+        sh:message "Payment must be paid to exactly one party."@en
+    ] .
+
+ins-claims:FNOLShape a sh:NodeShape ;
+    sh:targetClass ins-claims:FNOL ;
+    sh:severity sh:Violation ;
+    sh:property [
+        sh:path ins-claims:submittedBy ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:PartyRole ;
+        sh:message "FNOL must be submitted by exactly one PartyRole (Insured, Producer, Agent, Broker, or Agency)."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:submittedViaChannel ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class skos:Concept ;
+        sh:message "FNOL must have exactly one reporting channel."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:createsClaim ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:Claim ;
+        sh:message "FNOL must create exactly one Claim."@en
+    ] ;
+    sh:property [
+        sh:path ins-claims:producesDocument ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:class ins-claims:ClaimDocument ;
+        sh:message "FNOL must produce exactly one ClaimDocument of type FNOL."@en
+    ] .
+
+# ============================================================
+# EXAMPLE INSTANCE DATA — Commercial Property Claim
+# ============================================================
+
+ins-claims:claim-123e4567-e89b-12d3-a456-426614174000 a ins-claims:Claim ;
+    ins-claims:claimNumber "123e4567-e89b-12d3-a456-426614174000" ;
+    ins-claims:claimAmount "750000.00"^^xsd:decimal ;
+    ins-claims:reportedDate "2026-02-01T14:30:00Z"^^xsd:dateTime ;
+    dcterms:created "2026-02-01T14:35:00Z"^^xsd:dateTime ;
+    ins-claims:hasPolicy ins-claims:policy-98765 ;
+    ins-claims:owns ins-claims:property-12345 ;
+    ins-claims:hasLoss ins-claims:loss-event-001 ;
+    ins-claims:wasGeneratedByFNOL ins-claims:fnol-001 ;
+    rdfs:comment "Example commercial property claim for warehouse fire damage."@en .
+
+# ── FNOL Example — Agent submits FNOL on behalf of insured ──
+ins-claims:fnol-001 a ins-claims:FNOL ;
+    rdfs:label "FNOL for Claim 123e4567"@en ;
+    ins-claims:submittedBy ins-claims:partyrole-agent-001 ;
+    ins-claims:submittedViaChannel ins-claims:Channel_Agent ;
+    ins-claims:createsClaim ins-claims:claim-123e4567-e89b-12d3-a456-426614174000 ;
+    ins-claims:producesDocument ins-claims:fnol-doc-001 ;
+    rdfs:comment "Agent-submitted FNOL for warehouse fire. Agent acted on behalf of insured Acme Industrial Holdings LLC."@en .
+
+ins-claims:partyrole-agent-001 a ins-claims:PartyRole ;
+    ins-claims:hasParty ins-claims:party-agent-smith ;
+    ins-claims:roleType ins-claims:RoleType_Producer ;
+    rdfs:comment "Agent John Smith acting as Producer role for this claim."@en .
+
+ins-claims:party-agent-smith a ins-claims:NaturalPerson ;
+    rdfs:label "John Smith"@en ;
+    rdfs:comment "Example insurance agent who submitted FNOL on behalf of insured."@en .
+
+ins-claims:fnol-doc-001 a ins-claims:ClaimDocument ;
+    rdfs:label "FNOL Document for Claim 123e4567"@en ;
+    ins-claims:sentBy ins-claims:party-agent-smith ;
+    ins-claims:confidenceScore "95.50"^^xsd:decimal ;
+    rdfs:comment "FNOL document produced by agent submission. Document_Type_CD = FNOL."@en .
+
+ins-claims:loss-event-001 a ins-claims:Loss ;
+    ins-claims:lossDate "2026-01-28T03:15:00Z"^^xsd:dateTime ;
+    ins-claims:lossDescription "Warehouse fire caused by electrical fault in industrial equipment. Structural damage to loading dock and inventory storage area."@en ;
+    ins-claims:causeOfLoss ins-claims:cause-fire ;
+    prov:wasAttributedTo ins-claims:party-insured-001 .
+
+ins-claims:property-12345 a ins-claims:Property ;
+    ins-claims:propertyAddress "456 Industrial Park Drive, Suite 200, Chicago, IL 60601, USA" ;
+    ins-claims:locatedAt ins-claims:location-12345 ;
+    rdfs:comment "Example commercial warehouse property — 50,000 sq ft industrial building."@en .
+
+ins-claims:location-12345 a ins-claims:LossLocation , geo:Feature ;
+    rdfs:label "Loss Location for Commercial Property 12345"@en ;
+    geo:hasGeometry [
+        a geo:Geometry ;
+        geo:asWKT "POINT(-87.6298 41.8781)"^^geo:wktLiteral
+    ] ;
+    rdfs:comment "Chicago, IL commercial district coordinates in WGS84."@en .
+
+ins-claims:policy-98765 a ins-claims:Policy ;
+    rdfs:label "Policy CPN-98765"@en ;
+    rdfs:comment "Example commercial property insurance policy — warehouse and contents coverage."@en .
+
+ins-claims:party-insured-001 a ins-claims:Organization ;
+    rdfs:label "Acme Industrial Holdings LLC"@en ;
+    rdfs:comment "Example insured commercial entity — warehouse operator."@en .
+
+ins-claims:cause-fire a skos:Concept ;
+    skos:prefLabel "Fire"@en ;
+    skos:notation "FIRE" ;
+    rdfs:comment "Fire peril — cause of loss."@en .
+
+# ============================================================
+# END OF ONTOLOGY
+# ============================================================
